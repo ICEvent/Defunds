@@ -29,6 +29,16 @@
     let showApplicationModal = false;
     let applications = [];
     let treasuryState = null;
+    let riskThreshold = null;
+    $: requestedUnits = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
+    $: exceedsThreshold = treasuryState && riskThreshold !== null && requestedUnits !== null && formData.currency === 'ICP' && requestedUnits * 100n > BigInt(treasuryState.available) * riskThreshold;
+
+    function parseAmount(value, decimals) {
+        const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+        if (!match || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 || (match[2] || '').length > decimals) return null;
+        const units = BigInt(match[1] + (match[2] || '').padEnd(decimals, '0'));
+        return units > 0n && units <= 18446744073709551615n ? units : null;
+    }
 
     function variantKey(value) {
         if (!value || typeof value !== "object") return "";
@@ -71,7 +81,7 @@
         title: "",
         description: "",
         recipient: "",
-        amount: 0.01,
+        amount: '0.01',
         currency: "ICP",
         category: "",
         proofs: [],
@@ -104,6 +114,12 @@
         );
 
         try {
+            const policy = await backend.getVotingPolicy();
+            riskThreshold = BigInt(policy[2]);
+        } catch (_) {
+            riskThreshold = null;
+        }
+        try {
             treasuryState =
                 typeof backend.getMainFundIcpTreasuryState === "function"
                     ? await backend.getMainFundIcpTreasuryState()
@@ -114,10 +130,11 @@
     }
 
     async function handleSubmit() {
-        const decimals = getDecimalsByCurrency(formData.currency);
-        const amount = BigInt(
-            Math.floor(formData.amount * Math.pow(10, decimals)),
-        );
+        const amount = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
+        if (amount === null) {
+            showNotification('Enter a positive amount with valid currency precision.', 'error');
+            return;
+        }
 
         let grant = {
             title: formData.title,
@@ -351,11 +368,10 @@
                             <label for="amount">Amount</label>
                             <div class="amount-input-group">
                                 <input
-                                    type="number"
+                                    type="text"
+                                    inputmode="decimal"
                                     id="amount"
                                     bind:value={formData.amount}
-                                    min="0.000001"
-                                    step="0.000001"
                                     required
                                 />
                                 <select
@@ -369,6 +385,16 @@
                             </div>
                         </div>
 
+                        {#if formData.currency === "ICP" && treasuryState}
+                            <p>Available treasury: {(Number(treasuryState.available) / 100_000_000).toFixed(8)} ICP (before this request's fee).</p>
+                            {#if requestedUnits !== null && requestedUnits > BigInt(treasuryState.available)}
+                                <p>Funding is currently insufficient. You may still apply; approval does not guarantee immediate payment.</p>
+                            {:else if exceedsThreshold}
+                                <p>This request exceeds the advisory risk threshold ({riskThreshold.toString()}%). Council review is recommended.</p>
+                            {/if}
+                        {:else}
+                            <p>Live available funding is not verified for this currency.</p>
+                        {/if}
                         <div class="form-group">
                             <label for="category">Category</label>
                             <input

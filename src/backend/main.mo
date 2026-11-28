@@ -712,7 +712,7 @@ persistent actor Defunds{
 	var minVotePercentage : Nat = 50; // minimum share of snapshotted contributors who must vote
 	var minPowerPercentage : Nat = 50; // minimum share of snapshotted governance power that must participate
 	var approvalPercentage : Nat = 50; // approval power must be strictly greater than this percentage of participating power
-	var maxAmountPercentage : Nat = 5; // 5% of total funds maximum
+	var maxAmountPercentage : Nat = 5; // Advisory application risk threshold (percent)
 
 	private func integerSqrt(value : Nat64) : Nat64 {
 		if (value < 2) {
@@ -1858,13 +1858,12 @@ persistent actor Defunds{
 				};
 				case (_) {};
 			};
-			let maxAllowedAmount = (_accumulated_donations * Nat64.fromNat(maxAmountPercentage)) / 100;
-			if (application.amount > maxAllowedAmount) {
-				#err("Requested amount exceeds maximum allowed amount");
-			} else {
-				grants.apply(caller, application);
-				#ok(1);
+			if (application.amount == 0) {
+				return #err("Requested amount must be greater than zero");
 			};
+			// Applications express demand; funding is checked at commitment/payment.
+			grants.apply(caller, application);
+			#ok(1);
 		};
 	};
 
