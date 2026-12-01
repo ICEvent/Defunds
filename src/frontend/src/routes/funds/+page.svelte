@@ -1,5 +1,7 @@
 <script>
   import { onMount } from "svelte";
+  import { Actor } from "@dfinity/agent";
+  import { icpDepositAddress } from "$lib/utils/deposit-address.js";
   import { goto } from "$app/navigation";
   import { showNotification } from "$lib/stores/notification";
   import { hideProgress, showProgress } from "$lib/stores/progress";
@@ -114,10 +116,12 @@
     }
   }
 
-  function shortAccount(account) {
-    if (!account?.length) return "Unavailable";
-    const hex = account.map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    return hex.length > 22 ? `${hex.slice(0, 12)}…${hex.slice(-8)}` : hex;
+  function fundingAddress(actor, account) {
+    try {
+      return icpDepositAddress(Actor.canisterIdOf(actor), account);
+    } catch {
+      return "";
+    }
   }
 
   async function joinGroup(groupId) {
@@ -248,8 +252,8 @@
           </div>
 
           <div class="mt-4 rounded-xl border border-slate-200 px-3 py-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Treasury subaccount</div>
-            <div class="mt-1 font-mono text-xs text-slate-600">{shortAccount(group.account)}</div>
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">ICP funding address · Fund #{group.id.toString()}</div>
+            <div class="mt-1 select-text break-all font-mono text-xs text-slate-600">{fundingAddress(backend, group.account) || "Unavailable"}</div>
           </div>
 
           <div class="mt-auto flex gap-2 pt-5">
