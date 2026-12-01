@@ -34,7 +34,7 @@
         treasuryStatus === "awaitingFunding"
             ? "Approved · Awaiting Funding"
             : treasuryStatus === "committed"
-              ? "Approved · Funds Reserved"
+              ? (application?.grantStatus === "voting" ? "Voting · Funds Reserved" : "Approved · Funds Reserved")
               : treasuryStatus === "paying"
                 ? "Payment Processing"
                 : treasuryStatus === "reconciliationRequired"
