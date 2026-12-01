@@ -229,7 +229,7 @@ module {
 								return false;
 							};
 
-							let participatingPower = status.approvalVotePower + status.rejectVotePower;
+							let participatingPower = Nat64.toNat(status.approvalVotePower) + Nat64.toNat(status.rejectVotePower);
 							if (participatingPower == 0) {
 								let updatedGrant = { grant with grantStatus = #rejected };
 								grants.put(grantId, updatedGrant);
@@ -238,7 +238,7 @@ module {
 
 							let approved = (
 								Nat64.toNat(status.approvalVotePower) * 100 >
-								Nat64.toNat(participatingPower) * approvalPercentage
+								participatingPower * approvalPercentage
 							);
 
 							let updatedGrant = {
