@@ -1,3 +1,4 @@
+import Debug "mo:base/Debug";
 import Text "mo:base/Text";
 import Nat "mo:base/Nat";
 import Principal "mo:base/Principal";
@@ -137,12 +138,24 @@ module {
 
         public func createGroupFund(caller: Principal, name : Text, description : Text, isPublic : Bool, currency : Currency ) : GroupFund {
             let groupId = nextGroupId;
+            if (Nat.toText(groupId).size() > 16) {
+                Debug.trap("Fund ID exceeds treasury subaccount encoding capacity");
+            };
+            switch (groupFunds.get(groupId)) {
+                case (?_) Debug.trap("Fund ID already exists");
+                case null {};
+            };
             let member : Member = {
                 name = "Owner";
                 principal = caller;
                 votingPower = 1;
             };
             let account = mainActorGroupSubaccount(groupId);
+            for (existing in groupFunds.vals()) {
+                if (Blob.fromArray(existing.account) == Blob.fromArray(account)) {
+                    Debug.trap("Duplicate fund treasury subaccount");
+                };
+            };
             let newGroup : GroupFund = {
                 id = groupId;
                 name = name;

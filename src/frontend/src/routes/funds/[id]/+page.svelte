@@ -433,14 +433,49 @@
     );
   }
 
+  let fundingAddressElement;
+
   async function copyAccount() {
+    const address = depositAddress;
+    if (!address) return;
     try {
-      if (!depositAddress) return;
-      await navigator.clipboard.writeText(depositAddress);
+      await navigator.clipboard.writeText(address);
       showNotification("ICP funding address copied.", "success");
-    } catch {
-      showNotification("Unable to copy account.", "error");
+      return;
+    } catch (error) {
+      console.warn("Clipboard API failed for funding address", error);
     }
+
+    const field = document.createElement("textarea");
+    field.value = address;
+    field.readOnly = true;
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    const previousFocus = document.activeElement;
+    let copied = false;
+    try {
+      document.body.appendChild(field);
+      field.select();
+      field.setSelectionRange(0, address.length);
+      copied = document.execCommand("copy");
+    } catch (error) {
+      console.warn("Fallback funding address copy failed", error);
+    } finally {
+      field.remove();
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    }
+    if (copied) {
+      showNotification("ICP funding address copied.", "success");
+      return;
+    }
+    const selection = window.getSelection();
+    if (selection && fundingAddressElement && depositAddress === address) {
+      const range = document.createRange();
+      range.selectNodeContents(fundingAddressElement);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    showNotification("Unable to copy automatically. Select the funding address and copy it manually.", "error");
   }
 </script>
 
@@ -575,7 +610,7 @@
         </div>
         <button type="button" disabled={!depositAddress} on:click={copyAccount} class="w-fit rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Copy</button>
       </div>
-      <div class="mt-4 break-all rounded-xl bg-slate-950 px-4 py-3 font-mono text-xs text-slate-200">{depositAddress || "Funding address unavailable"}</div>
+      <div bind:this={fundingAddressElement} class="mt-4 select-text break-all rounded-xl bg-slate-950 px-4 py-3 font-mono text-xs text-slate-200">{depositAddress || "Funding address unavailable"}</div>
     </section>
     </div>
 
