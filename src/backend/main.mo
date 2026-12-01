@@ -947,24 +947,31 @@ persistent actor Defunds{
 	// Resolve ended reserved ballots locally before allocating new ICP.
 	// Never release a successful ballot's reservation.
 	private func settleEndedReservedVoting() {
-		for (grant in grants.getGrants().vals()) {
-			if (grant.grantStatus == #voting) {
-				let id = Int.abs(grant.grantId);
-				switch (treasuryCommitments.get(id), grant.votingStatus, grantVoteSnapshots.get(id)) {
-					case (?entry, ?status, ?snapshot) {
-						if (entry.status == #committed and Time.now() > status.endTime) {
-							let eligibleCount = if (snapshot.legacyRawWeighting) { votingPowers.size() } else { snapshot.eligibleVoterCount };
-							let eligiblePower = if (snapshot.legacyRawWeighting) { _accumulated_voting_power } else { snapshot.totalVotingPower };
-							if (status.votes.size() * 100 < eligibleCount * snapshot.minVotePercentage or
-								Nat64.toNat(status.totalVotePower) * 100 < Nat64.toNat(eligiblePower) * snapshot.minPowerPercentage) {
-								if (grants.changeGrantStatus(id, #expired)) { releaseVotingReservation(id) };
-							} else if (grants.finalizeVoting(id, snapshot.approvalPercentage)) {
-								switch (grants.getGrant(id)) {
-									case (?finalGrant) {
-										if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(id) };
+		let entries = Iter.toArray(treasuryCommitments.entries());
+		for ((id, entry) in entries.vals()) {
+			if (entry.status == #committed and entry.currency == #ICP) {
+				switch (grants.getGrant(id), grantVoteSnapshots.get(id)) {
+					case (?grant, ?snapshot) {
+						if (grant.grantStatus == #voting) {
+							switch (grant.votingStatus) {
+								case (?status) {
+									if (Time.now() > status.endTime) {
+										let eligibleCount = if (snapshot.legacyRawWeighting) { votingPowers.size() } else { snapshot.eligibleVoterCount };
+										let eligiblePower = if (snapshot.legacyRawWeighting) { _accumulated_voting_power } else { snapshot.totalVotingPower };
+										if (status.votes.size() * 100 < eligibleCount * snapshot.minVotePercentage or
+											Nat64.toNat(status.totalVotePower) * 100 < Nat64.toNat(eligiblePower) * snapshot.minPowerPercentage) {
+											if (grants.changeGrantStatus(id, #expired)) { releaseVotingReservation(id) };
+										} else if (grants.finalizeVoting(id, snapshot.approvalPercentage)) {
+											switch (grants.getGrant(id)) {
+												case (?finalGrant) {
+													if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(id) };
+												};
+												case null {};
+											};
+										};
 									};
-									case null {};
 								};
+								case null {};
 							};
 						};
 					};
@@ -2149,9 +2156,11 @@ persistent actor Defunds{
 					if (committedIcpLiability() + required > Nat64.toNat(balance.e8s)) {
 						return #err("Insufficient available ICP including transfer fee");
 					};
+					let freshSnapshot = buildGrantVoteSnapshot();
+					if (freshSnapshot.eligibleVoterCount == 0 or freshSnapshot.totalVotingPower == 0) return #err("No eligible contributors are available for voting");
 					if (not grants.startVoting(grantId)) return #err("Failed to start voting for grant");
 					markCommitted(current);
-					grantVoteSnapshots.put(grantId, snapshot);
+					grantVoteSnapshots.put(grantId, freshSnapshot);
 					return #ok(1);
 				};
 				case (_) {};
