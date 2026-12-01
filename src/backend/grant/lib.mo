@@ -146,6 +146,7 @@ module {
 			switch (grants.get(grantId)) {
 				case null { false };
 				case (?grant) {
+					if (grant.grantStatus != #voting) return false;
 					switch (grant.votingStatus) {
 						case null { false };
 						case (?status) {
@@ -220,6 +221,7 @@ module {
 			switch (grants.get(grantId)) {
 				case null { false };
 				case (?grant) {
+					if (grant.grantStatus != #voting) return false;
 					switch (grant.votingStatus) {
 						case null { false };
 						case (?status) {
