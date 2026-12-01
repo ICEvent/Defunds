@@ -946,36 +946,54 @@ persistent actor Defunds{
 
 	// Resolve ended reserved ballots locally before allocating new ICP.
 	// Never release a successful ballot's reservation.
+	private func settleGrantVotingLocal(id : Nat) : Result.Result<Nat, Text> {
+		switch (grants.getGrant(id), grantVoteSnapshots.get(id)) {
+			case (?grant, ?snapshot) {
+				if (grant.grantStatus != #voting) return #err("Grant is not voting");
+				switch (grant.votingStatus) {
+					case null { #err("No voting status found") };
+					case (?status) {
+						if (Time.now() <= status.endTime) return #err("Voting has not ended");
+						let count = if (snapshot.legacyRawWeighting) votingPowers.size() else snapshot.eligibleVoterCount;
+						let power = if (snapshot.legacyRawWeighting) _accumulated_voting_power else snapshot.totalVotingPower;
+						if (status.votes.size() * 100 < count * snapshot.minVotePercentage or
+							Nat64.toNat(status.totalVotePower) * 100 < Nat64.toNat(power) * snapshot.minPowerPercentage) {
+							if (grants.changeGrantStatus(id, #expired)) { releaseVotingReservation(id) };
+							return #err("Insufficient voting participation");
+						};
+						if (not grants.finalizeVoting(id, snapshot.approvalPercentage)) return #err("Failed to finalize voting");
+						switch (grants.getGrant(id)) {
+							case (?finalGrant) { if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(id) } };
+							case null {};
+						};
+						#ok(1)
+					};
+				}
+			};
+			case (_) { #err("Grant or voting snapshot not found") };
+		}
+	};
+
 	private func settleEndedReservedVoting() {
 		let entries = Iter.toArray(treasuryCommitments.entries());
+		var processed : Nat = 0;
 		for ((id, entry) in entries.vals()) {
-			if (entry.status == #committed and entry.currency == #ICP) {
-				switch (grants.getGrant(id), grantVoteSnapshots.get(id)) {
-					case (?grant, ?snapshot) {
+			if (processed < 50 and entry.status == #committed and entry.currency == #ICP) {
+				switch (grants.getGrant(id)) {
+					case (?grant) {
 						if (grant.grantStatus == #voting) {
 							switch (grant.votingStatus) {
 								case (?status) {
 									if (Time.now() > status.endTime) {
-										let eligibleCount = if (snapshot.legacyRawWeighting) { votingPowers.size() } else { snapshot.eligibleVoterCount };
-										let eligiblePower = if (snapshot.legacyRawWeighting) { _accumulated_voting_power } else { snapshot.totalVotingPower };
-										if (status.votes.size() * 100 < eligibleCount * snapshot.minVotePercentage or
-											Nat64.toNat(status.totalVotePower) * 100 < Nat64.toNat(eligiblePower) * snapshot.minPowerPercentage) {
-											if (grants.changeGrantStatus(id, #expired)) { releaseVotingReservation(id) };
-										} else if (grants.finalizeVoting(id, snapshot.approvalPercentage)) {
-											switch (grants.getGrant(id)) {
-												case (?finalGrant) {
-													if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(id) };
-												};
-												case null {};
-											};
-										};
+										ignore settleGrantVotingLocal(id);
+										processed += 1;
 									};
 								};
 								case null {};
 							};
 						};
 					};
-					case (_) {};
+					case null {};
 				};
 			};
 		};
@@ -1226,6 +1244,8 @@ persistent actor Defunds{
 		switch (treasuryCommitments.get(grantId)) {
 			case null {};
 			case (?existing) {
+				 switch (existing.status) { case (#paid(_)) { return }; case (_) {} };
+				 if (_avaliable_funds >= existing.amount) { _avaliable_funds -= existing.amount };
 				treasuryCommitments.put(
 					grantId,
 					{
@@ -2057,7 +2077,6 @@ persistent actor Defunds{
 		if (treasuryMutationVersion != versionBeforeBalance) {
 			return await readMainFundIcpTreasuryState();
 		};
-		settleEndedReservedVoting();
 		let reservedNat = committedIcpLiability();
 		let maxNat64 : Nat = 18_446_744_073_709_551_615;
 		let cappedReservedNat = Nat.min(reservedNat, maxNat64);
@@ -2222,74 +2241,22 @@ persistent actor Defunds{
 	};
 	// Finalize voting for a grant
 	public shared ({ caller }) func finalizeGrantVoting(grantId : Nat) : async Result.Result<Nat, Text> {
-		if (Principal.isAnonymous(caller)) {
-			#err("Anonymous users cannot finalize voting");
-		} else {
-			switch (grantVoteSnapshots.get(grantId)) {
-				case null { #err("Voting snapshot not found for this grant") };
-				case (?snapshot) {
-					switch (grants.getGrant(grantId)) {
-						case null { #err("Grant not found") };
-						case (?grant) {
-							if (grant.grantStatus != #voting) return #err("Grant is not voting");
-							switch (grant.votingStatus) {
-								case null { #err("No voting status found") };
-								case (?status) {
-									let voterCount = status.votes.size();
-									let eligibleVoterCount = if (snapshot.legacyRawWeighting) {
-										votingPowers.size()
-									} else {
-										snapshot.eligibleVoterCount
-									};
-									let eligibleVotingPower = if (snapshot.legacyRawWeighting) {
-										_accumulated_voting_power
-									} else {
-										snapshot.totalVotingPower
-									};
-
-									if (voterCount * 100 < eligibleVoterCount * snapshot.minVotePercentage) {
-										if (Time.now() > status.endTime) {
-											if (grants.changeGrantStatus(grantId, #expired)) { releaseVotingReservation(grantId) };
-										};
-										return #err("Insufficient voter participation");
-									};
-
-									if (
-										status.totalVotePower * 100 <
-										eligibleVotingPower * Nat64.fromNat(snapshot.minPowerPercentage)
-									) {
-										if (Time.now() > status.endTime) {
-											if (grants.changeGrantStatus(grantId, #expired)) { releaseVotingReservation(grantId) };
-										};
-										return #err("Insufficient voting power participation");
-									};
-
-									if (grants.finalizeVoting(grantId, snapshot.approvalPercentage)) {
-										switch (grants.getGrant(grantId)) {
-											case (?finalGrant) {
-												if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(grantId) };
-												if (finalGrant.grantStatus == #approved) {
-													switch (finalGrant.currency) {
-														case (#ICP) {
-															ignore await tryCommitApprovedGrant(finalGrant);
-														};
-														case (_) {};
-													};
-												};
-											};
-											case null {};
-										};
-										#ok(1);
-									} else {
-										#err("Failed to finalize voting");
-									};
-								};
-							};
+		if (Principal.isAnonymous(caller)) return #err("Anonymous users cannot finalize voting");
+		let result = settleGrantVotingLocal(grantId);
+		switch (result) {
+			case (#ok(_)) {
+				switch (grants.getGrant(grantId)) {
+					case (?grant) {
+						if (grant.grantStatus == #approved and grant.currency == #ICP) {
+							ignore await tryCommitApprovedGrant(grant);
 						};
 					};
+					case null {};
 				};
 			};
+			case (#err(_)) {};
 		};
+		result
 	};
 
 	// Operator-only read access to the durable payout ledger sidecar.
@@ -2631,9 +2598,7 @@ persistent actor Defunds{
 										return #err("Transfer succeeded but grant status could not be reconciled");
 									};
 									markPaid(grantId, blockIndex);
-									if (_avaliable_funds >= grant.amount) {
-										_avaliable_funds -= grant.amount;
-									};
+									
 									#ok(blockIndex);
 								};
 								case (#Err(#TxDuplicate({ duplicate_of }))) {
