@@ -85,6 +85,15 @@
     async function loadApplication(grantId) {
         if (!backend) return;
 
+        try {
+            treasuryState =
+                typeof backend.getMainFundIcpTreasuryState === "function"
+                    ? await backend.getMainFundIcpTreasuryState()
+                    : null;
+        } catch (_) {
+            treasuryState = null;
+        }
+
         const result = await backend.getGrant(grantId);
         if (result.length > 0) {
             application = parseApplication(result[0]);
@@ -106,14 +115,6 @@
             treasuryCommitment = null;
         }
 
-        try {
-            treasuryState =
-                typeof backend.getMainFundIcpTreasuryState === "function"
-                    ? await backend.getMainFundIcpTreasuryState()
-                    : null;
-        } catch (_) {
-            treasuryState = null;
-        }
 
         try {
             if (typeof backend.getGrantVotingSnapshot === "function") {
@@ -169,6 +170,7 @@
                     showNotification("Voting started!", "success");
                 } else {
                     showNotification(result.err, "error");
+                    await loadApplication(grantId);
                 }
             } catch (error) {
                 showNotification(
@@ -433,11 +435,12 @@
                     {#if application.currency === "ICP"}
                         <div class="my-3 rounded-lg border border-slate-200 p-3 text-sm">
                             <p class="font-semibold">ICP funding check</p>
+                            <button type="button" class="text-sky-700 underline" on:click={() => loadApplication(grantId)}>Refresh balance</button>
                             <p>Required including fee: {formatIcp(requiredIcp)} ICP</p>
                             {#if treasuryState}
                                 <p>Available: {formatIcp(treasuryState.available)} ICP</p>
                                 {#if fundingGap > 0}
-                                    <p class="text-amber-700">Funding shortfall: {formatIcp(fundingGap)} ICP</p>
+                                    <p class="text-amber-700">Funding shortfall: {formatIcp(fundingGap)} ICP. Starting voting will recheck live funds.</p>
                                 {/if}
                             {:else}
                                 <p>Live balance unavailable. The backend will verify funds before voting.</p>
@@ -446,7 +449,6 @@
                     {/if}
                     <button
                         on:click={() => startVoting(application.grantId)}
-                        disabled={application.currency === "ICP" && fundingGap > 0}
                         class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 text-sm font-medium"
                     >
                         Start Voting
