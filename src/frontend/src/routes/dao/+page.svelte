@@ -8,6 +8,12 @@
 	let principal = '';
 	let governanceActor = null;
 	let backendActor = null;
+	let mainTreasury = null;
+	async function loadMainTreasury() {
+		try { mainTreasury = await backendActor.getMainFundIcpTreasuryState(); }
+		catch (_) { mainTreasury = null; }
+	}
+	function formatIcp(e8s) { return (Number(e8s) / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, ''); }
 	let loading = false;
 	let error = '';
 	let councilLoading = false;
@@ -51,7 +57,7 @@
 			}
 
 			if (backendActor) {
-				await loadCouncilMembers();
+				await Promise.all([loadCouncilMembers(), loadMainTreasury()]);
 			}
 		});
 
@@ -336,6 +342,17 @@
 					Native funds and group balances are managed transparently so contributors can understand how resources are held and used.
 				</p>
 				<div class="mt-5 grid gap-3 text-sm text-slate-700">
+					<div class="rounded-2xl bg-slate-50 px-4 py-3">
+						<div class="font-semibold">Main Fund · ICP</div>
+						{#if mainTreasury}
+							<div class="mt-2">Total: {formatIcp(mainTreasury.balance)} ICP</div>
+							<div class="text-amber-700">Reserved: {formatIcp(mainTreasury.reserved)} ICP</div>
+							<div class="text-emerald-700">Available: {formatIcp(mainTreasury.available)} ICP</div>
+						{:else}
+							<div class="mt-2 text-slate-500">Live treasury balance unavailable</div>
+						{/if}
+						<button class="mt-2 text-sky-700 underline" on:click={loadMainTreasury}>Refresh balance</button>
+					</div>
 					<div class="rounded-2xl bg-slate-50 px-4 py-3">Native funds: {nativeGroups.length}</div>
 					<div class="rounded-2xl bg-slate-50 px-4 py-3">Total assets tracked: {systemInfo.totalAssets}</div>
 				</div>
