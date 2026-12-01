@@ -929,6 +929,21 @@ persistent actor Defunds{
 		checksum == crc32(hash);
 	};
 
+	private func releaseVotingReservation(grantId : Nat) {
+		switch (treasuryCommitments.get(grantId)) {
+			case (?entry) {
+				switch (entry.status) {
+					case (#committed) {
+						treasuryCommitments.delete(grantId);
+						bumpTreasuryVersion();
+					};
+					case (_) {};
+				};
+			};
+			case null {};
+		};
+	};
+
 	private func committedIcpLiability() : Nat {
 		var total : Nat = 0;
 		for ((_, commitment) in treasuryCommitments.entries()) {
@@ -1933,6 +1948,7 @@ persistent actor Defunds{
 						#err("Only grant owner can cancel");
 					} else {
 						if (grants.changeGrantStatus(grantId, #cancelled)) {
+					releaseVotingReservation(grantId);
 							#ok(1);
 						} else {
 							#err("Failed to cancel grant");
@@ -2073,6 +2089,41 @@ persistent actor Defunds{
 			if (snapshot.eligibleVoterCount == 0 or snapshot.totalVotingPower == 0) {
 				return #err("No eligible contributors are available for voting");
 			};
+			let initial = switch (grants.getGrant(grantId)) {
+				case null { return #err("Grant not found") };
+				case (?value) value;
+			};
+			switch (initial.currency) {
+				case (#ICP) {
+					let account = await ICPLedger.account_identifier({
+						owner = Principal.fromActor(Defunds);
+						subaccount = null;
+					});
+					let version = treasuryMutationVersion;
+					let balance = await ICPLedger.account_balance({ account = account });
+					if (version != treasuryMutationVersion) return #err("Treasury changed; retry starting voting");
+					if (not canManageConcilMembers(caller)) return #err("Voting permission changed");
+					let current = switch (grants.getGrant(grantId)) {
+						case null { return #err("Grant not found") };
+						case (?value) value;
+					};
+					if (current.amount != initial.amount or current.currency != initial.currency) return #err("Grant changed; retry");
+					if (not isValidIcpAccountIdentifier(current.recipient)) return #err("Invalid ICP recipient");
+					switch (treasuryCommitments.get(grantId)) {
+						case (?_) { return #err("Existing treasury commitment; reconcile before starting voting") };
+						case null {};
+					};
+					let required = Nat64.toNat(current.amount) + Nat64.toNat(ICP_FEE);
+					if (committedIcpLiability() + required > Nat64.toNat(balance.e8s)) {
+						return #err("Insufficient available ICP including transfer fee");
+					};
+					if (not grants.startVoting(grantId)) return #err("Failed to start voting for grant");
+					markCommitted(current);
+					grantVoteSnapshots.put(grantId, snapshot);
+					return #ok(1);
+				};
+				case (_) {};
+			};
 			if (grants.startVoting(grantId)) {
 				grantVoteSnapshots.put(grantId, snapshot);
 				#ok(1);
@@ -2089,6 +2140,7 @@ persistent actor Defunds{
 			#err("Only council members can reject grants");
 		} else {
 			if (grants.changeGrantStatus(grantId, #rejected)) {
+					releaseVotingReservation(grantId);
 				#ok(1);
 			} else {
 				#err("Failed to reject grant");
@@ -2155,7 +2207,7 @@ persistent actor Defunds{
 
 									if (voterCount * 100 < eligibleVoterCount * snapshot.minVotePercentage) {
 										if (Time.now() > status.endTime) {
-											ignore grants.changeGrantStatus(grantId, #expired);
+											if (grants.changeGrantStatus(grantId, #expired)) { releaseVotingReservation(grantId) };
 										};
 										return #err("Insufficient voter participation");
 									};
@@ -2165,7 +2217,7 @@ persistent actor Defunds{
 										eligibleVotingPower * Nat64.fromNat(snapshot.minPowerPercentage)
 									) {
 										if (Time.now() > status.endTime) {
-											ignore grants.changeGrantStatus(grantId, #expired);
+											if (grants.changeGrantStatus(grantId, #expired)) { releaseVotingReservation(grantId) };
 										};
 										return #err("Insufficient voting power participation");
 									};
@@ -2173,6 +2225,7 @@ persistent actor Defunds{
 									if (grants.finalizeVoting(grantId, snapshot.approvalPercentage)) {
 										switch (grants.getGrant(grantId)) {
 											case (?finalGrant) {
+												if (finalGrant.grantStatus == #rejected) { releaseVotingReservation(grantId) };
 												if (finalGrant.grantStatus == #approved) {
 													switch (finalGrant.currency) {
 														case (#ICP) {
