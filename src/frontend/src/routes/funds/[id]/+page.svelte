@@ -433,7 +433,7 @@
     );
   }
 
-  let fundingAddressElement: HTMLDivElement;
+  let fundingAddressElement;
 
   async function copyAccount() {
     const address = depositAddress;
