@@ -23,7 +23,7 @@
     function treasuryLabel(application) {
         const status = treasuryStatus(application);
         if (status === "awaitingFunding") return "Approved · Awaiting Funding";
-        if (status === "committed") return "Approved · Funds Reserved";
+        if (status === "committed") return application.grantStatus === "voting" ? "Voting · Funds Reserved" : "Approved · Funds Reserved";
         if (status === "paying") return "Payment Processing";
         if (status === "reconciliationRequired") return "Payment · Reconciliation Required";
         if (status === "paid") return "Paid";

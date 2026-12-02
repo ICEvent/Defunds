@@ -17,6 +17,11 @@
     let treasuryCommitment = null;
     let treasuryState = null;
     let votingSnapshot = null;
+    $: requiredIcp = application?.currency === "ICP" ? Math.round(application.amount * 1e8) + 10000 : 0;
+    $: fundingGap = treasuryState && requiredIcp ? Math.max(0, requiredIcp - Number(treasuryState.available)) : 0;
+    function formatIcp(e8s) {
+        return (Number(e8s) / 1e8).toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+    }
     let activeTab = application?.votingStatus ? "voting" : "comments";
 
     function variantKey(value) {
@@ -34,7 +39,7 @@
         treasuryStatus === "awaitingFunding"
             ? "Approved · Awaiting Funding"
             : treasuryStatus === "committed"
-              ? "Approved · Funds Reserved"
+              ? (application?.grantStatus === "voting" ? "Voting · Funds Reserved" : "Approved · Funds Reserved")
               : treasuryStatus === "paying"
                 ? "Payment Processing"
                 : treasuryStatus === "reconciliationRequired"
@@ -80,6 +85,15 @@
     async function loadApplication(grantId) {
         if (!backend) return;
 
+        try {
+            treasuryState =
+                typeof backend.getMainFundIcpTreasuryState === "function"
+                    ? await backend.getMainFundIcpTreasuryState()
+                    : null;
+        } catch (_) {
+            treasuryState = null;
+        }
+
         const result = await backend.getGrant(grantId);
         if (result.length > 0) {
             application = parseApplication(result[0]);
@@ -101,14 +115,6 @@
             treasuryCommitment = null;
         }
 
-        try {
-            treasuryState =
-                typeof backend.getMainFundIcpTreasuryState === "function"
-                    ? await backend.getMainFundIcpTreasuryState()
-                    : null;
-        } catch (_) {
-            treasuryState = null;
-        }
 
         try {
             if (typeof backend.getGrantVotingSnapshot === "function") {
@@ -164,6 +170,7 @@
                     showNotification("Voting started!", "success");
                 } else {
                     showNotification(result.err, "error");
+                    await loadApplication(grantId);
                 }
             } catch (error) {
                 showNotification(
@@ -425,6 +432,21 @@
                     </button>
                 {/if}
                 {#if isAuthed && application.grantStatus === "review"}
+                    {#if application.currency === "ICP"}
+                        <div class="my-3 rounded-lg border border-slate-200 p-3 text-sm">
+                            <p class="font-semibold">ICP funding check</p>
+                            <button type="button" class="text-sky-700 underline" on:click={() => loadApplication(grantId)}>Refresh balance</button>
+                            <p>Required including fee: {formatIcp(requiredIcp)} ICP</p>
+                            {#if treasuryState}
+                                <p>Available: {formatIcp(treasuryState.available)} ICP</p>
+                                {#if fundingGap > 0}
+                                    <p class="text-amber-700">Funding shortfall: {formatIcp(fundingGap)} ICP. Starting voting will recheck live funds.</p>
+                                {/if}
+                            {:else}
+                                <p>Live balance unavailable. The backend will verify funds before voting.</p>
+                            {/if}
+                        </div>
+                    {/if}
                     <button
                         on:click={() => startVoting(application.grantId)}
                         class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 text-sm font-medium"

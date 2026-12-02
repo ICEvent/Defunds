@@ -146,6 +146,7 @@ module {
 			switch (grants.get(grantId)) {
 				case null { false };
 				case (?grant) {
+					if (grant.grantStatus != #voting) return false;
 					switch (grant.votingStatus) {
 						case null { false };
 						case (?status) {
@@ -220,6 +221,7 @@ module {
 			switch (grants.get(grantId)) {
 				case null { false };
 				case (?grant) {
+					if (grant.grantStatus != #voting) return false;
 					switch (grant.votingStatus) {
 						case null { false };
 						case (?status) {
@@ -227,7 +229,7 @@ module {
 								return false;
 							};
 
-							let participatingPower = status.approvalVotePower + status.rejectVotePower;
+							let participatingPower = Nat64.toNat(status.approvalVotePower) + Nat64.toNat(status.rejectVotePower);
 							if (participatingPower == 0) {
 								let updatedGrant = { grant with grantStatus = #rejected };
 								grants.put(grantId, updatedGrant);
@@ -235,8 +237,8 @@ module {
 							};
 
 							let approved = (
-								status.approvalVotePower * 100 >
-								participatingPower * Nat64.fromNat(approvalPercentage)
+								Nat64.toNat(status.approvalVotePower) * 100 >
+								participatingPower * approvalPercentage
 							);
 
 							let updatedGrant = {
@@ -255,6 +257,12 @@ module {
 			switch (grants.get(grantId)) {
 				case null { false };
 				case (?grant) {
+					if (grant.grantStatus == #voting and (newStatus == #cancelled or newStatus == #rejected)) {
+						switch (grant.votingStatus) {
+							case (?status) { if (Time.now() > status.endTime) return false };
+							case null {};
+						};
+					};
 					let allowed = switch (grant.grantStatus, newStatus) {
 						case (#submitted, #cancelled) { true };
 						case (#submitted, #rejected) { true };
