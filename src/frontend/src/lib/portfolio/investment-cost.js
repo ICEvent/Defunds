@@ -37,11 +37,11 @@ export function tradeHistoryReferences(events, decimals) {
   for (const e of events) {
     const a=e.operation?.record?.action;
     if (!a) continue;
-    if ('buy' in a) {
-      const t=a.buy;
+    if ('buy' in a || 'opening' in a) {
+      const t=a.buy??a.opening;
       if(quantity===0n){cycle={start:e.at,end:null,invested:0n,realized:0n};cycles.push(cycle);}
-      quantity+=t.quantity;cost+=t.amount+t.fee;cycle.invested+=t.amount+t.fee;
-      lastBuy={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
+      quantity+=t.quantity;cost+=t.amount+(t.fee??0n);cycle.invested+=t.amount+(t.fee??0n);
+      if('buy' in a)lastBuy={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
     } else if ('sell' in a) {
       const t=a.sell;
       if(!cycle || t.quantity>quantity || t.quantity===0n)throw new Error('Incomplete trade history');
