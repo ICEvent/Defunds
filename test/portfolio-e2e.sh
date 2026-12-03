@@ -209,6 +209,14 @@ err "$(call portfolio-test-outsider writeFundInvestment '(2,"cross-investment",v
 err "$(call portfolio-test-owner writeFundInvestment '(1,"invalid-location",variant {"record"=record {id=1;expectedRevision=2;action=variant {buy=record {locationId=999;quantity=1;amount=1;fee=0}};note=""}})')"
 ok "$(call portfolio-test-owner writeFundInvestment '(1,"investment-sell",variant {"record"=record {id=1;expectedRevision=2;action=variant {sell=record {locationId=1;quantity=30;amount=400;fee=0}};note="Partial exit"}})')"
 ok "$(call portfolio-test-owner writeFundInvestment '(1,"investment-value",variant {"record"=record {id=1;expectedRevision=3;action=variant {valuation=record {amount=650;source="manual estimate"}};note=""}})')"
+# Opening entries exercise the real Candid variant, authorization and upgrade persistence.
+OPEN_CREATE='(1,"opening-create",variant {create=record {name="Opening strategy";definition=variant {currency="manual:CAD"};assetName="Canadian dollar";unit="CAD";decimals=2:nat8;currencyId="manual:CAD";currency="CAD";moneyDecimals=2:nat8}})'
+ok "$(call portfolio-test-owner writeFundInvestment "$OPEN_CREATE")"
+OPEN_ENTRY='(1,"opening-entry",variant {"record"=record {id=2;expectedRevision=1;action=variant {opening=record {locationId=1;quantity=100;amount=1600}};note="Historical statement"}})'
+err "$(call portfolio-test-member writeFundInvestment "$OPEN_ENTRY")"
+ok "$(call portfolio-test-owner writeFundInvestment "$OPEN_ENTRY")"
+ok "$(call portfolio-test-owner writeFundInvestment "$OPEN_ENTRY")"
+OPEN_HISTORY="$(call portfolio-test-owner listFundInvestmentHistory '(1,2,0,100)')";ok "$OPEN_HISTORY"
 INV_ITEMS="$(call portfolio-test-owner listFundInvestments '(1,0,100)')";ok "$INV_ITEMS";contains "$INV_ITEMS" 'cost = 700';contains "$INV_ITEMS" 'realized = 100';contains "$INV_ITEMS" 'quantity = 70'
 INV_HISTORY="$(call portfolio-test-owner listFundInvestmentHistory '(1,1,0,100)')";ok "$INV_HISTORY"
 [[ "$BEFORE_POSITIONS" == "$(call portfolio-test-owner getFundLocationPortfolio '(1)')" ]] || { echo 'Journal changed Portfolio balances' >&2;exit 1; }
@@ -247,6 +255,8 @@ ok "$(call portfolio-test-owner writeFundLocationPortfolio "$MOVE")"
 [[ "$BEFORE_POSITIONS" == "$(call portfolio-test-owner getFundLocationPortfolio '(1)')" ]] || { echo 'Movement retry duplicated after upgrade' >&2;exit 1; }
 [[ "$INV_ITEMS" == "$(call portfolio-test-owner listFundInvestments '(1,0,100)')" ]] || { echo 'Investments lost across upgrade' >&2;exit 1; }
 [[ "$INV_HISTORY" == "$(call portfolio-test-owner listFundInvestmentHistory '(1,1,0,100)')" ]] || { echo 'Investment history lost across upgrade' >&2;exit 1; }
+[[ "$OPEN_HISTORY" == "$(call portfolio-test-owner listFundInvestmentHistory '(1,2,0,100)')" ]] || { echo 'Opening history lost across upgrade' >&2;exit 1; }
+ok "$(call portfolio-test-owner writeFundInvestment "$OPEN_ENTRY")"
 ok "$(call portfolio-test-owner writeFundInvestment "$INV_BUY")"
 [[ "$INV_ITEMS" == "$(call portfolio-test-owner listFundInvestments '(1,0,100)')" ]] || { echo 'Investment retry duplicated after upgrade' >&2;exit 1; }
 [[ "$STRATEGY_BEFORE" == "$(call portfolio-test-owner getFundInvestmentStrategy '(1)')" ]] || { echo 'Strategy history lost across upgrade' >&2;exit 1; }
