@@ -109,7 +109,7 @@
       const a=e.operation?.record?.action;
       const side=a&&('buy' in a?'buy':'sell' in a?'sell':null);
       if(!side)return [];
-      const t=a[side],price=unitPrice(t.amount,t.quantity,item.metadata.decimals);
+      const t=a[side],price=precisePrice(t.amount,t.quantity,item.metadata.decimals);
       return price===null?[]:[{id:e.id,side,price,at:e.at}];
     });
     if(!points.length)return [];
@@ -185,8 +185,8 @@
         <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
           <h4 class="font-semibold">Trade preview</h4>
           {#if preview.error}<p class="text-rose-700">{preview.error}</p>{:else}
-            <p>New average cost: {priceText(preview.result.average,selected)}</p>
-            <p>New lifetime break-even: {priceText(preview.result.breakEven,selected)}</p>
+            <p>New average cost: {preciseText(preview.result.precise.average,selected)}</p>
+            <p>New lifetime break-even: {preciseText(preview.result.precise.breakEven,selected)}</p>
             <p>Realized P/L change: {money(preview.result.realizedChange,selected)}</p>
             <p>Lifetime realized P/L: {money(preview.result.realized,selected)}</p>
           {/if}
@@ -198,14 +198,14 @@
   {/if}
   {#if historyFor}<div class="mt-5 border-t pt-4"><h3 class="font-semibold">Investment history · {historyFor.metadata.name}</h3>{#if references}
     <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
-      <p>Last buy: {priceText(references.lastBuy?.price??null,historyFor)} {references.lastBuy?date(references.lastBuy.at):''}</p>
-      <p>Last sell: {priceText(references.lastSell?.price??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
+      <p>Last buy: {preciseText(references.lastBuy?.precise??null,historyFor)} {references.lastBuy?date(references.lastBuy.at):''}</p>
+      <p>Last sell: {preciseText(references.lastSell?.precise??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
       {#if plot.length}
-      <h4 class="mt-3 font-semibold">Recorded execution prices</h4>
+      <h4 class="mt-3 font-semibold">Recorded execution prices (recording dates)</h4>
       <svg viewBox="0 0 400 160" class="w-full max-w-xl" role="img" aria-label="Historical recorded buy and sell prices">
         <path d="M20 20 V140 H380" fill="none" stroke="#94a3b8"/>
         <polyline points={plot.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-        {#each plot as p (p.id)}<circle cx={p.x} cy={p.y} r="4" fill={p.side==='buy'?'#2563eb':'#059669'}><title>{p.side} · {date(p.at)} · {priceText(p.price,historyFor)}</title></circle>{/each}
+        {#each plot as p (p.id)}<circle cx={p.x} cy={p.y} r="4" fill={p.side==='buy'?'#2563eb':'#059669'}><title>{p.side} · {date(p.at)} · {preciseText(p.price,historyFor)}</title></circle>{/each}
       </svg>
       <p class="text-xs text-slate-500">Blue: buy · Green: sell. Recorded transaction prices only, not market history. Dates and exact prices are listed below.</p>
       {/if}
