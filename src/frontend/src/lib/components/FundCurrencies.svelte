@@ -1,4 +1,5 @@
 <script>
+  import FormDialog from './common/FormDialog.svelte';
   import { Principal } from '@dfinity/principal';
   import { formatUnits } from '$lib/portfolio/amount';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
@@ -8,6 +9,7 @@
   export let isCreator = false;
   export let principalText = '';
   let currencies=[], balances=[], account=null, loading=false, busy=false, error='', draftType='ledger';
+  let showCurrencyForm=false;
   let ledger='', code='CAD', name='Canadian dollar', decimals=2;
   let context, epoch=0, active=true;
   const dispatch=createEventDispatcher();
@@ -38,7 +40,7 @@
     const version=epoch;busy=true;error='';
     try{
       const r=draftType==='ledger'?await backend.addFundLedgerCurrency(fundId,Principal.fromText(ledger.trim())):await backend.addFundManualCurrency(fundId,code.trim().toUpperCase(),name.trim(),Number(decimals));
-      unwrap(r);if(active&&version===epoch){await load();dispatch('changed');}
+      unwrap(r);if(active&&version===epoch){showCurrencyForm=false;await load();dispatch('changed');}
     }catch(e){if(active&&version===epoch)error=e.message||'Unable to configure currency';}
     finally{if(active)busy=false;}
   }
@@ -52,7 +54,7 @@
 </script>
 <section class="mt-6 rounded-2xl bg-white p-5 text-slate-950 sm:p-6" aria-labelledby="treasury-heading">
   <div class="flex flex-wrap justify-between gap-3"><div><h2 id="treasury-heading" class="text-xl font-semibold">{catalogOnly ? 'Currency definitions' : 'Local · Fund treasury'}</h2><p class="mt-1 text-sm text-slate-500">{catalogOnly ? 'Currencies are asset definitions too. Configure currency metadata here, then select it when adding a holding.' : 'Ledger balances are separate from manually recorded assets. No exchange-rate total.'}</p></div><button class="button" disabled={loading||busy} on:click={load}>{loading?'Refreshing…':'Refresh balances'}</button></div>
-  {#if error}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
+  {#if error&&!showCurrencyForm}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
   {#if !catalogOnly}
 
   {#if balances.length}<div class="mt-5 grid gap-4 sm:grid-cols-2">{#each balances as entry (entry.currency.id)}<article class="border-b border-slate-100 pb-4"><div class="font-semibold">{entry.currency.symbol} <span class="text-xs font-normal text-slate-500">{entry.currency.name}</span></div>{#if 'ok'in entry.balance}<p class="mt-1 text-xl font-semibold">{formatUnits(entry.balance.ok,entry.currency.decimals)} {entry.currency.symbol}</p>{:else}<p class="mt-1 text-sm text-rose-700">Balance unavailable · {entry.balance.err}</p>{/if}<p class="mt-1 break-all text-xs text-slate-500">Ledger {entry.currency.ledger[0]?.toText()}</p><p class="mt-1 text-xs text-slate-400">Checked {date(entry.checkedAt)}{entry.currency.enabled?'':' · Disabled for new proposals'}</p></article>{/each}</div>{:else if !loading}<p class="mt-4 text-sm text-slate-500">No readable on-chain balances. Manual currencies do not have a ledger balance.</p>{/if}
@@ -60,7 +62,16 @@
   {/if}
   {#if catalogOnly}
   <details open={catalogOnly} class="mt-5 border-t border-slate-100 pt-4"><summary class="cursor-pointer text-sm font-semibold">Fund currencies</summary><ul class="mt-3 divide-y divide-slate-100">{#each currencies as currency (currency.id)}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><div class="min-w-0"><strong>{currency.symbol}</strong> · {currency.decimals} decimals · {currency.ledger.length?'On-chain ledger':'Manual / legacy record'}<div class="break-all text-xs text-slate-500">{currency.id}</div></div>{#if isCreator}<button class="button" disabled={busy||loading} on:click={()=>toggle(currency)}>{currency.enabled?'Disable for proposals':'Enable for proposals'}</button>{:else}<span class="text-xs text-slate-500">{currency.enabled?'Enabled':'Disabled'}</span>{/if}</li>{/each}</ul>
-  {#if isCreator}<form on:submit|preventDefault={save} class="mt-4"><fieldset disabled={busy||loading} class="grid min-w-0 gap-3 sm:grid-cols-2"><label>Currency type<select bind:value={draftType}><option value="ledger">On-chain ICRC ledger</option><option value="manual">Custom accounting currency</option></select></label>{#if draftType==='ledger'}<label>Ledger canister Principal<input required bind:value={ledger} placeholder="Ledger ID, not ticker"/></label><p class="text-xs text-slate-500 sm:col-span-2">Symbol, name and decimal precision are read from the ledger. Metadata identifies the configured ledger; it is not an endorsement of the token.</p>{:else}<label>Code<input required maxlength="12" pattern={'[A-Za-z0-9]{1,12}'} bind:value={code}/></label><label>Name<input required maxlength="100" bind:value={name}/></label><label>Decimal places<input required type="number" min="0" max="18" step="1" bind:value={decimals}/></label><p class="text-xs text-slate-500 sm:col-span-2">Manual currencies such as CAD are for accounting proposals only. They do not represent an on-chain CAD balance.</p>{/if}<button class="button sm:col-span-2" type="submit">{busy?'Saving…':'Add currency'}</button></fieldset></form>{/if}</details>
+  {#if isCreator}
+    <button class="button mt-4" disabled={busy||loading} on:click={()=>{showCurrencyForm=true;error='';}}>+ Add currency</button>
+    {#if showCurrencyForm}
+    <FormDialog label="Add currency" {busy} dismiss={()=>showCurrencyForm=false}>
+    <h3 class="font-semibold">Add currency</h3>
+    {#if error}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
+    <form on:submit|preventDefault={save} class="mt-4"><fieldset disabled={busy||loading} class="grid min-w-0 gap-3 sm:grid-cols-2"><label>Currency type<select bind:value={draftType}><option value="ledger">On-chain ICRC ledger</option><option value="manual">Custom accounting currency</option></select></label>{#if draftType==='ledger'}<label>Ledger canister Principal<input required bind:value={ledger} placeholder="Ledger ID, not ticker"/></label><p class="text-xs text-slate-500 sm:col-span-2">Symbol, name and decimal precision are read from the ledger. Metadata identifies the configured ledger; it is not an endorsement of the token.</p>{:else}<label>Code<input required maxlength="12" pattern={'[A-Za-z0-9]{1,12}'} bind:value={code}/></label><label>Name<input required maxlength="100" bind:value={name}/></label><label>Decimal places<input required type="number" min="0" max="18" step="1" bind:value={decimals}/></label><p class="text-xs text-slate-500 sm:col-span-2">Manual currencies such as CAD are for accounting proposals only. They do not represent an on-chain CAD balance.</p>{/if}<button class="button" type="submit">{busy?'Saving…':'Add currency'}</button><button class="button" type="button" on:click={()=>showCurrencyForm=false}>Cancel</button></fieldset></form>
+    </FormDialog>
+    {/if}
+  {/if}</details>
   {/if}
 </section>
 <style>

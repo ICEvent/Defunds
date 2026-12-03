@@ -19,7 +19,10 @@ export function makeBackend(caller){return {
    const meta='currency'in binding.definition?state.currencies.find(c=>c.id===binding.definition.currency):state.assets.find(a=>a.id===binding.definition.asset);
    return {asset,definition:binding.definition,locationId:binding.locationId,name:meta?.name??asset.name,unit:meta?.symbol??asset.unit,decimals:meta?.decimals??asset.decimals};
  })})};},
- async listFundLocationHistory(_fund,offset,limit){return {ok:clone(state.locationHistory.slice(Number(offset),Number(offset+limit)))};},
+ async listRecentFundLocationHistory(_fund,before,limit){
+   const end=Number(before[0]??state.locationHistory.length), start=Math.max(0,end-Number(limit));
+   return {ok:{entries:clone(state.locationHistory.slice(start,end).reverse()),next:start?[BigInt(start)]:[]}};
+ },
  async writeFundLocationPortfolio(fund,id,operation){
    if(caller!==owner&&!state.managers.includes(caller))return {err:'Portfolio write access denied'};
    if(state.locationRequests.has(id))return {ok:clone(state.locationRequests.get(id))};
@@ -39,7 +42,7 @@ export function makeBackend(caller){return {
  async listFundPortfolioAssets(_fund,after,limit,includeArchived){ return {ok:clone(state.assets.filter(a=>a.id>after && (includeArchived || !a.archived)).slice(0,Number(limit)))}; },
  async getFundPortfolioManagers(){return {ok:state.managers.map(p=>Principal.fromText(p))};},
  async setFundPortfolioManager(_fund,p,enabled){if(caller!==owner)return {err:'Denied'};state.managers=enabled?[...new Set([...state.managers,p.toText()])]:state.managers.filter(x=>x!==p.toText());return {ok:null};},
- async listFundPortfolioHistory(_fund,id,after,limit){return {ok:clone(state.events.filter(e=>e.assetId===id&&e.id>after).slice(0,Number(limit)))};},
+ async listRecentFundPortfolioHistory(_fund,id,before,limit){return {ok:clone(state.events.filter(e=>e.assetId===id&&(before===0n||e.id<before)).reverse().slice(0,Number(limit)))};},
  async writeFundPortfolio(fund,id,operation){
    state.calls.push({fund,id,operation});
    if(caller!==owner&&!state.managers.includes(caller))return {err:'Portfolio write access denied'};

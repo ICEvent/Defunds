@@ -1,4 +1,5 @@
 <script>
+  import FormDialog from './common/FormDialog.svelte';
   import { Principal } from '@dfinity/principal';
   import { parseUnits, formatUnits, summarize } from '$lib/portfolio/amount';
   export let view = 'ledger';
@@ -22,7 +23,7 @@
   let currency = 'CAD', valuationDecimals = 2, amount = '', status = 'held';
   let useSource = false, sourceNetwork = 'ic', sourceCanister = '', sourceAssetId = '';
   let reverseId = 0n;
-  let managerPrincipal = '', historyMore = false, historyCursor = 0n;
+  let showManagerForm = false, managerPrincipal = '', historyMore = false, historyCursor = 0n;
   let context, epoch = 0, active = true, pendingRequest = null;
   import { onDestroy, tick, createEventDispatcher } from 'svelte';
   const dispatch = createEventDispatcher();
@@ -39,7 +40,7 @@
   function unwrap(result) { if ('err' in result) throw new Error(result.err); return result.ok; }
   async function load() {
     const version = ++epoch;
-    loading = true; error = ''; assets = []; managers = []; history = []; historyAsset = null; form = ''; pendingRequest = null;
+    loading = true; error = ''; assets = []; managers = []; history = []; historyAsset = null; form = ''; showManagerForm = false; pendingRequest = null;
     try {
       const actor = backend, id = fundId;
       const all = []; let cursor = 0n;
@@ -61,7 +62,6 @@
     decimals = Number(asset?.decimals ?? 0); quantity = ''; note = ''; amount = ''; currency = 'CAD'; valuationDecimals = 2;
     status = asset ? Object.keys(asset.status)[0] : 'held'; useSource = false; sourceNetwork = 'ic'; sourceCanister = ''; sourceAssetId = '';
     await tick();
-    formElement?.scrollIntoView({ block: 'nearest' });
     formElement?.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
   }
   async function write(operation) {
@@ -103,7 +103,7 @@
     const version = epoch;
     busy = true; error = '';
     try {
-      const next = unwrap(await backend.listFundPortfolioHistory(fundId, asset.id, append ? historyCursor : 0n, 50n));
+      const next = unwrap(await backend.listRecentFundPortfolioHistory(fundId, asset.id, append ? historyCursor : 0n, 50n));
       if (!active || version !== epoch) return;
       historyAsset = asset; history = append ? [...history, ...next] : next;
       historyMore = next.length === 50; historyCursor = next.at(-1)?.id ?? historyCursor;
@@ -115,7 +115,7 @@
     busy = true; error = '';
     try {
       unwrap(await backend.setFundPortfolioManager(fundId, Principal.fromText(managerPrincipal), enabled));
-      if (active && version === epoch) { await load(); success = error ? '' : 'Portfolio access updated'; if (!error) dispatch('changed'); }
+      if (active && version === epoch) { showManagerForm = false; await load(); success = error ? '' : 'Portfolio access updated'; if (!error) dispatch('changed'); }
     } catch (e) { if (active && version === epoch) error = e.message; }
     finally { if (active) busy = false; }
   }
@@ -129,10 +129,10 @@
 
 <section class="mt-6 rounded-2xl bg-white p-5 text-slate-950 sm:p-6" aria-labelledby="portfolio-heading">
   <div class="flex flex-wrap items-start justify-between gap-4">
-    <div><h2 id="portfolio-heading" class="text-2xl font-semibold">{definitionsOnly ? 'Asset definitions' : view === 'holdings' ? 'Holding records' : 'Portfolio'}</h2><p class="mt-1 text-sm text-slate-500">{definitionsOnly ? 'Step 1 · Define a name, category, unit and precision. Add locations next, then use Manage holdings in Portfolio to record quantities.' : view === 'holdings' ? 'Edit the quantity and valuation of each holding. Existing unassigned balances are preserved; assign them to a location instead of adding them again.' : 'Member-only asset records · manual valuations · no transfers'}</p></div>
+    <div><h2 id="portfolio-heading" class="text-2xl font-semibold">{definitionsOnly ? 'Asset definitions' : view === 'holdings' ? 'Holding records' : 'Portfolio'}</h2><p class="mt-1 text-sm text-slate-500">{definitionsOnly ? 'Step 1 · Define a name, category, unit and precision. Archive an unused definition here. To manage quantities, open Manage holdings in Portfolio.' : view === 'holdings' ? 'Edit quantities and valuations, or archive a holding once it reaches zero. Assign existing unassigned balances to a location.' : 'Member-only asset records · manual valuations · no transfers'}</p></div>
     <div class="flex gap-2"><button disabled={busy || loading} on:click={load} class="secondary">Refresh</button>{#if canWrite && view !== 'holdings'}<button disabled={busy || loading} on:click={() => open('create')} class="primary">{definitionsOnly ? '+ Add asset definition' : '+ Add asset'}</button>{/if}</div>
   </div>
-  {#if error && !form}<div role="alert" class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</div>{/if}
+  {#if error && !form && !showManagerForm}<div role="alert" class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</div>{/if}
   {#if success}<p role="status" class="mt-3 text-sm text-emerald-700">{success}</p>{/if}
   {#if loading}<p class="py-8 text-slate-500">Loading portfolio…</p>{:else}
     {#if !definitionsOnly}<div class="my-6 flex flex-wrap gap-x-10 gap-y-3 border-y border-slate-100 py-5">
@@ -144,22 +144,31 @@
     <!-- Keyboard focus lets users scroll the asset table without a pointer. -->
     <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
     <div class="overflow-x-auto" role="region" aria-label="Portfolio assets" tabindex="0"><table class="w-full text-left text-sm"><thead><tr class="border-b border-slate-200 text-slate-500"><th scope="col">Asset</th>{#if definitionsOnly}<th scope="col">Unit / precision</th>{:else}<th scope="col">Holding</th><th scope="col">Valuation</th><th scope="col">Status</th>{#if view === 'holdings'}<th scope="col">Location</th>{/if}{/if}<th scope="col">Actions</th></tr></thead><tbody>
-      {#each shown as asset (asset.id)}<tr class="border-b border-slate-100">
-        <td data-label="Asset"><strong>{asset.name}</strong><div class="mt-1 text-xs text-slate-500">{asset.category}{#if asset.source.length} · ICEvent reference (unverified){/if}</div></td>
+      {#each shown as asset (asset.id)}
+      {@const archiveBlock = asset.quantity !== 0n ? 'Archive available at zero quantity' : definitionInUse(asset, positions) ? 'Archive linked holdings first' : ''}
+      <tr class="border-b border-slate-100">
+        <td data-label="Asset"><strong>{asset.name}</strong><div class="mt-1 text-xs text-slate-500">{asset.category}{#if definitionsOnly && asset.archived} · Archived{/if}{#if asset.source.length} · ICEvent reference (unverified){/if}</div></td>
         {#if definitionsOnly}<td data-label="Unit / precision">{asset.unit} · {asset.decimals} decimals</td>{:else}<td data-label="Holding">{formatUnits(asset.quantity, asset.decimals)} {asset.unit}</td><td data-label="Valuation">{value(asset)}{#if asset.valuation[0]}<div class="mt-1 text-xs text-slate-400">{date(asset.valuation[0].at)}</div>{/if}</td>
         <td data-label="Status">{asset.archived ? 'Archived' : Object.keys(asset.status)[0]}</td>
         {#if view === 'holdings'}<td data-label="Location">{place(asset, positions, locations)}</td>{/if}{/if}
         <td data-label="Actions"><div class="flex flex-wrap gap-2">
           <button disabled={busy} on:click={() => showHistory(asset)} class="link">History</button>
           {#if canWrite && !asset.archived}{#if !definitionsOnly}<button disabled={busy} on:click={() => open('increase', asset)} class="link">Increase</button><button disabled={busy} on:click={() => open('decrease', asset)} class="link">Decrease</button><button disabled={busy} on:click={() => open('valuation', asset)} class="link">Revalue</button>{/if}{#if view !== 'holdings'}<button disabled={busy} on:click={() => open('details', asset)} class="link">Edit</button>{/if}{/if}
-          {#if canWrite && (asset.archived || (asset.quantity === 0n && (!definitionsOnly || !definitionInUse(asset, positions))))}<button disabled={busy} on:click={() => open('archive', asset)} class="link">{asset.archived ? 'Restore' : 'Archive'}</button>{/if}
+          {#if canWrite}
+            {#if asset.archived || !archiveBlock}
+              <button disabled={busy} on:click={() => open('archive', asset)} class="link">{asset.archived ? 'Restore' : 'Archive'}</button>
+            {:else}
+              <span class="self-center text-xs text-slate-500">{archiveBlock}</span>
+            {/if}
+          {/if}
         </div></td>
       </tr>{:else}<tr><td colspan={definitionsOnly ? 3 : view === 'holdings' ? 6 : 5} class="py-10 text-center text-slate-500">No assets yet.</td></tr>{/each}
     </tbody></table></div>
   {/if}
   {#if form && canWrite}
-    <form bind:this={formElement} aria-labelledby="portfolio-form-heading" on:submit|preventDefault={submit} class="mt-6 border-t border-slate-200 pt-5">
-      <h3 id="portfolio-form-heading" class="text-lg font-semibold">{form === 'create' ? definitionsOnly ? 'Add asset definition' : 'Add asset' : `${form.charAt(0).toUpperCase() + form.slice(1)} · ${selected.name}`}</h3>
+    <FormDialog label="Portfolio record" {busy} dismiss={()=>form=''}>
+    <form bind:this={formElement} aria-labelledby="portfolio-form-heading" on:submit|preventDefault={submit}>
+      <h3 id="portfolio-form-heading" class="text-lg font-semibold">{form === 'create' ? definitionsOnly ? 'Add asset definition' : 'Add asset' : `${form === 'archive' && selected.archived ? 'Restore' : form.charAt(0).toUpperCase() + form.slice(1)} · ${selected.name}`}</h3>
       {#if error}<div role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</div>{/if}
       <fieldset disabled={busy} class="mt-4 grid gap-4 sm:grid-cols-2">
         {#if form === 'create' || form === 'details'}
@@ -182,9 +191,10 @@
         {#if form === 'reverse'}<p class="text-sm text-slate-600 sm:col-span-2">Reverse transaction #{reverseId.toString()}? This adds a correction entry and keeps the original record.</p>{/if}
         {#if form === 'archive'}<p class="text-sm text-slate-600 sm:col-span-2">{selected.archived ? 'Restore this asset to the portfolio?' : definitionsOnly ? 'Archive this unused asset definition? All history will remain available.' : 'Archive this zero holding? All history will remain available.'}</p>{/if}
         <label class="sm:col-span-2">Note<textarea maxlength="2000" rows="2" bind:value={note}></textarea></label>
-        <div class="flex gap-2 sm:col-span-2"><button type="submit" class="primary">{busy ? 'Saving…' : 'Save record'}</button><button type="button" class="secondary" on:click={() => form = ''}>Cancel</button></div>
+        <div class="flex gap-2 sm:col-span-2"><button type="submit" class="primary">{busy ? 'Saving…' : form === 'archive' ? selected.archived ? 'Restore asset' : 'Archive asset' : 'Save record'}</button><button type="button" class="secondary" on:click={() => form = ''}>Cancel</button></div>
       </fieldset>
     </form>
+    </FormDialog>
   {/if}
   {#if historyAsset}<div class="mt-6 border-t border-slate-200 pt-5"><div class="flex justify-between"><h3 class="font-semibold">History · {historyAsset.name}</h3><button class="link" on:click={() => historyAsset = null}>Close</button></div>
     {#if historyAsset.source[0]}<p class="mt-2 break-all text-xs text-slate-500">Unverified ICEvent reference: {historyAsset.source[0].network} / {historyAsset.source[0].canisterId.toText()} / {historyAsset.source[0].assetId.toString()}</p>{/if}
@@ -200,7 +210,19 @@
   </div>{/if}
   {#if isCreator}<details class="mt-6 border-t border-slate-200 pt-4"><summary class="cursor-pointer text-sm font-semibold">Portfolio managers</summary><p class="mt-2 text-xs text-slate-500">Managers can edit assets. Voting power does not grant portfolio write access.</p>
     <ul class="mt-2 text-xs text-slate-600">{#each managers as manager}<li class="break-all py-1">{manager.toText()}</li>{:else}<li>Only the fund creator can currently edit.</li>{/each}</ul>
-    <div class="mt-3 flex flex-wrap gap-2"><select aria-label="Fund member" bind:value={managerPrincipal}><option value="">Select a member</option>{#each members as member}<option value={member.principal.toText()}>{member.name || member.principal.toText()}</option>{/each}</select><button disabled={busy || !managerPrincipal} class="secondary" on:click={() => setManager(true)}>Grant</button><button disabled={busy || !managerPrincipal} class="secondary" on:click={() => setManager(false)}>Revoke</button></div>
+    <button type="button" class="secondary mt-3" disabled={busy} on:click={()=>{showManagerForm=true;managerPrincipal='';error='';}}>Manage access</button>
+    {#if showManagerForm}
+      <FormDialog label="Manage portfolio access" {busy} dismiss={()=>showManagerForm=false}>
+        <h3 class="font-semibold">Manage portfolio access</h3>
+        {#if error}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
+        <label class="mt-4">Fund member<select bind:value={managerPrincipal} disabled={busy}><option value="">Select a member</option>{#each members as member}<option value={member.principal.toText()}>{member.name || member.principal.toText()}</option>{/each}</select></label>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" disabled={busy || !managerPrincipal} class="primary" on:click={() => setManager(true)}>Grant</button>
+          <button type="button" disabled={busy || !managerPrincipal} class="secondary" on:click={() => setManager(false)}>Revoke</button>
+          <button type="button" disabled={busy} class="secondary" on:click={()=>showManagerForm=false}>Cancel</button>
+        </div>
+      </FormDialog>
+    {/if}
   </details>{/if}
 </section>
 <style>

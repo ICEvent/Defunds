@@ -1,4 +1,5 @@
 <script>
+  import FormDialog from './common/FormDialog.svelte';
   import { onMount, onDestroy } from 'svelte';
   export let backend, fundId, items, canWrite, policyRevision;
   let queue=[],selected=null,decision=null,latestReview=null,reviews=[],more=false,busy=false,loading=true,error='',success='',active=true,epoch=0,pending=null;
@@ -56,7 +57,7 @@
     <label>Review queue filter<select bind:value={filter}><option value="open">Open</option><option value="due">Due</option><option value="all">All</option></select></label>
     <button type="button" disabled={busy||loading} on:click={load}>Refresh review queue</button>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
+  {#if error&&!(selected&&decision)}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
   {#if success}<p role="status" class="mt-3 text-sm text-emerald-700">{success}</p>{/if}
   {#if loading}<p class="mt-3 text-sm">Loading review queue…</p>{:else}
     <ul class="mt-3 space-y-2">{#each visible as row (row.decisionId)}
@@ -67,7 +68,8 @@
     {:else}<li class="text-sm">No decisions match this filter.</li>{/each}</ul>
   {/if}
   {#if selected&&decision}
-    <div class="mt-4 border-t pt-3">
+    <FormDialog label="Investment decision" {busy} dismiss={()=>{selected=null;decision=null;error='';}}>
+      {#if error}<p role="alert" class="mb-3 text-sm text-rose-800">{error}</p>{/if}
       <h5 class="font-semibold">Decision #{decision.id} · {name(decision.input.investmentId)}</h5>
       <p class="mt-1 whitespace-pre-wrap text-sm">Original action: {Object.keys(decision.input.action)[0]} · {decision.input.rationale}</p>
       <p class="mt-1 text-xs text-slate-500">Original investment revision {decision.input.investmentRevision} · strategy revision {decision.input.policyRevision}. Current investment revision {items.find(i=>i.id===decision.input.investmentId)?.revision??'Unknown'} · strategy revision {policyRevision}.</p>
@@ -92,7 +94,8 @@
           <button class="mt-3" disabled={busy}>Save review</button>
         </form>
       {/if}
-    </div>
+      <button type="button" class="mt-3" disabled={busy} on:click={()=>{selected=null;decision=null;error='';}}>Close decision</button>
+    </FormDialog>
   {/if}
 </section>
 <style>
