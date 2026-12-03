@@ -1,6 +1,7 @@
 <script>
   function bookable(l){return l.enabled && !('multiChainWallet' in l.kind) && (!('walletAccount' in l.kind)||locations.some(p=>p.id===l.kind.walletAccount.parentId&&p.enabled));}
   import { onDestroy, tick } from 'svelte';
+  import { costReferences, unitPrice, previewTrade } from '$lib/portfolio/investment-cost';
   import InvestmentStrategy from './InvestmentStrategy.svelte';
   import { parseUnits, formatUnits } from '$lib/portfolio/amount';
   import { definitionKey } from '$lib/portfolio/locations';
@@ -23,6 +24,15 @@
   function value(item){return item.quantity===0n?0n:item.valuation[0]?.amount??null;}
   function unrealized(item){const v=value(item);return v===null?null:v-item.cost;}
   function total(item){const u=unrealized(item);return u===null?null:item.realized+u;}
+  function priceText(price,item){return price===null?'—':money(price,item)+' / '+item.metadata.unit;}
+  function tradePreview(item,side,q,a,f,loc){
+    try{
+      const m=item.metadata, qty=parseUnits(q,m.decimals);
+      if(side==='sell' && qty>(item.accounts.find(x=>x.locationId.toString()===loc)?.quantity??0n))throw new Error('Insufficient location holding');
+      return {result:previewTrade(item,side,qty,parseUnits(a,m.moneyDecimals),parseUnits(f||'0',m.moneyDecimals))};
+    }catch(e){return {error:e.message};}
+  }
+  $: preview=selected&&['buy','sell'].includes(form)&&quantity&&amount?tradePreview(selected,form,quantity,amount,fee,locationId):null;
   function locationName(id){return locations.find(l=>l.id===id)?.name??`Location #${id}`;}
   function date(at){return new Date(Number(at/1000000n)).toLocaleString();}
   async function load(){
@@ -79,7 +89,7 @@
   function eventText(e){
     if('create'in e.operation)return 'Investment created';
     const a=e.operation.record.action,m=historyFor.metadata,kind=Object.keys(a)[0],v=a[kind];
-    if(kind==='buy'||kind==='sell')return `${kind==='buy'?'Buy':'Sell'} · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · fee ${money(v.fee,historyFor)} · ${locationName(v.locationId)}`;
+    if(kind==='buy'||kind==='sell')return `${kind==='buy'?'Buy':'Sell'} · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · unit price ${priceText(unitPrice(v.amount,v.quantity,m.decimals),historyFor)} · fee ${money(v.fee,historyFor)} · ${locationName(v.locationId)}`;
     if(kind==='transfer')return `Transfer · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${locationName(v.from)} → ${locationName(v.to)} · fee ${money(v.fee,historyFor)}`;
     if(kind==='expense')return `Expense · ${money(v,historyFor)}`;
     if(kind==='income')return `Income · ${money(v.amount,historyFor)} · fee ${money(v.fee,historyFor)}`;
@@ -95,6 +105,7 @@
     {#key `${fundId}:${principalText}:${epoch}`}<InvestmentStrategy {backend} {fundId} {items} {strategy} {canWrite} on:saved={load}/>{/key}
     {#if canWrite}<button class="button mt-3" disabled={busy} on:click={()=>open('create')}>+ Add investment</button>{/if}
     <div class="mt-4 space-y-4">{#each items as item (item.id)}
+      {@const refs = costReferences(item)}
       <article class="rounded-xl border border-slate-200 p-4">
         <h3 class="font-semibold">{item.metadata.name}</h3><p class="text-sm text-slate-500">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit} · {item.quantity===0n?(item.invested===0n?'Planned':'Exited'):'Holding'}</p>
         <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -102,6 +113,15 @@
             <div><dt class="text-slate-500">{metric[0]}</dt><dd class="mt-1 break-words font-semibold" class:text-rose-700={metric[1]!==null&&metric[1]<0n} class:text-emerald-700={metric[0].includes('P/L')&&metric[1]!==null&&metric[1]>0n}>{money(metric[1],item)}</dd></div>
           {/each}
         </dl>
+        <div class="mt-4 rounded-xl bg-slate-50 p-3">
+          <h4 class="font-semibold">Cost &amp; performance</h4>
+          <dl class="mt-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+            <div><dt>Average cost</dt><dd class="font-semibold">{priceText(refs.average,item)}</dd></div>
+            <div><dt>Lifetime break-even</dt><dd class="font-semibold">{priceText(refs.breakEven,item)}</dd></div>
+            <div><dt>Net capital after realized P/L</dt><dd class="font-semibold">{money(refs.netCapital,item)}</dd></div>
+          </dl>
+          <p class="mt-2 text-xs text-slate-500">Lifetime break-even includes all recorded realized gains and losses, excludes future sale fees, and is not a price forecast. Reuse this investment after exiting to retain its history.</p>
+        </div>
         {#if item.valuation[0]}<p class="mt-3 break-words text-xs text-slate-500">Valued {date(item.valuation[0].at)} · {item.valuation[0].source}</p>{:else if item.quantity>0n}<p class="mt-3 text-xs text-amber-800">Awaiting valuation after the latest purchase or sale.</p>{/if}
         <ul class="mt-3 text-xs text-slate-600">{#each item.accounts as a}<li>{locationName(a.locationId)} · {formatUnits(a.quantity,item.metadata.decimals)} {item.metadata.unit}</li>{/each}</ul>
         <div class="mt-3 flex flex-wrap gap-2">{#if canWrite}{#each [['buy','Buy / add'],['sell','Sell'],['income','Income'],['expense','Expense'],['transfer','Transfer'],['valuation','Value holding']] as action}<button class="button" disabled={busy} on:click={()=>open(action[0],item)}>{action[1]}</button>{/each}{/if}<button class="button" disabled={busy} on:click={()=>showHistory(item)}>Investment history</button></div>
@@ -124,6 +144,17 @@
           <label class="sm:col-span-2">Investment note<textarea maxlength="2000" bind:value={note}></textarea></label>
         {/if}
       </fieldset>
+      {#if preview}
+        <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
+          <h4 class="font-semibold">Trade preview</h4>
+          {#if preview.error}<p class="text-rose-700">{preview.error}</p>{:else}
+            <p>New average cost: {priceText(preview.result.average,selected)}</p>
+            <p>New lifetime break-even: {priceText(preview.result.breakEven,selected)}</p>
+            <p>Realized P/L change: {money(preview.result.realizedChange,selected)}</p>
+            <p>Lifetime realized P/L: {money(preview.result.realized,selected)}</p>
+          {/if}
+        </div>
+      {/if}
       <p class="mt-3 text-xs text-slate-500">Entries are confirmed manual records, stamped with the current time. Verify amounts before saving. Purchase fees enter cost; other fees reduce realized P/L. Fees must be in the settlement currency.</p>
       <div class="mt-3 flex gap-2"><button type="submit" class="button" disabled={busy}>{busy?'Saving…':'Save investment'}</button><button type="button" class="button" disabled={busy} on:click={()=>{form='';pending=null;error='';}}>Cancel investment</button></div>
     </form>
