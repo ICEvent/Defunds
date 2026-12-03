@@ -59,7 +59,8 @@
     locationId=(kind==='sell'||kind==='transfer'?item?.accounts.find(a=>a.quantity>0n)?.locationId:locations.find(l=>bookable(l)&&(kind!=='opening'||!item.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)))?.id)?.toString()??'';
     targetId='';await tick();formElement?.querySelector('input,select,textarea')?.focus();
   }
-  async function submit(){
+  async function submit(addAnother=false){
+    if(typeof addAnother!=='boolean')addAnother=false;
     try{
       let operation;
       if(form==='create'){
@@ -80,7 +81,7 @@
       const key=JSON.stringify(operation,(_,v)=>typeof v==='bigint'?v.toString():v);
       if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
       const version=epoch;busy=true;error='';
-      try{unwrap(await backend.writeFundInvestment(fundId,pending.id,operation));if(!active||version!==epoch)return;await load();success=error?'':'Investment saved';}
+      try{const saved=unwrap(await backend.writeFundInvestment(fundId,pending.id,operation));if(!active||version!==epoch)return;await load();if(!active||epoch!==version+1)return;success=error?'':'Investment saved';if(addAnother&&!error&&canWrite){const fresh=items.find(i=>i.id===saved.id);if(fresh&&locations.some(l=>bookable(l)&&!fresh.accounts.some(a=>a.locationId===l.id))){await open('opening',fresh);success='Opening cost saved; add another location';}}}
       catch(e){if(active&&version===epoch)error=e.message||'Unable to save; retry with the same values';}
       finally{if(active)busy=false;}
     }catch(e){error=e.message;}
@@ -164,7 +165,7 @@
     {:else}<p class="py-5 text-sm text-slate-500">No investments yet.</p>{/each}</div>
   {/if}
   {#if form&&canWrite}
-    <form bind:this={formElement} aria-label="Investment entry" class="mt-5 rounded-xl border border-slate-200 p-4" on:submit|preventDefault={submit}>
+    <form bind:this={formElement} aria-label="Investment entry" class="mt-5 rounded-xl border border-slate-200 p-4" on:submit|preventDefault={()=>submit()}>
       <h3 class="font-semibold">{form==='create'?'New investment':`${form} · ${selected.metadata.name}`}</h3>
       <fieldset disabled={busy} class="mt-3 grid gap-3 sm:grid-cols-2">
         {#if form==='create'}
@@ -180,7 +181,7 @@
         {/if}
       </fieldset>
       {#if form==='create'&&matching.length}<div class="mt-3 rounded-xl bg-amber-50 p-3 text-sm"><p>Existing cost journals for this asset and currency. Reuse one to retain lifetime gains.</p>{#each matching as existing}<button type="button" class="button mt-2" on:click={()=>open('buy',existing)}>Reuse {existing.metadata.name}</button>{/each}<label class="mt-2"><span><input type="checkbox" style="width:auto" bind:checked={separateConfirmed}/> Create a separate strategy with independent cost history</span></label></div>{/if}
-      {#if form==='opening'}<p class="mt-3 text-sm text-amber-800">Enter existing holdings and their known historical cost including acquisition fees. This is not a new purchase. Unknown cost must not be entered as zero. Explain the source in the note. Available before any non-opening journal entry. To add another wallet, open Investment history first. Each location can be initialized once; no Portfolio balances change.</p>{/if}
+      {#if form==='opening'}<p class="mt-3 text-sm text-amber-800">Enter existing holdings and their known historical cost including acquisition fees. This is not a new purchase. Unknown cost must not be entered as zero. Explain the source in the note. Available before any non-opening journal entry. Use Save & add another location to initialize additional wallets, or reopen Investment history. Each location can be initialized once; no Portfolio balances change.</p>{/if}
       {#if preview}
         <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
           <h4 class="font-semibold">Trade preview</h4>
@@ -193,7 +194,7 @@
         </div>
       {/if}
       <p class="mt-3 text-xs text-slate-500">Entries are confirmed manual records, stamped with the current time. Verify amounts before saving. Purchase fees enter cost; other fees reduce realized P/L. Fees must be in the settlement currency.</p>
-      <div class="mt-3 flex gap-2"><button type="submit" class="button" disabled={busy}>{busy?'Saving…':'Save investment'}</button><button type="button" class="button" disabled={busy} on:click={()=>{form='';pending=null;error='';}}>Cancel investment</button></div>
+      <div class="mt-3 flex gap-2"><button type="submit" class="button" disabled={busy}>{busy?'Saving…':'Save investment'}</button>{#if form==='opening'}<button type="button" class="button" disabled={busy} on:click={()=>{if(formElement.reportValidity())void submit(true);}}>Save &amp; add another location</button>{/if}<button type="button" class="button" disabled={busy} on:click={()=>{form='';pending=null;error='';}}>Cancel investment</button></div>
     </form>
   {/if}
   {#if historyFor}<div class="mt-5 border-t pt-4"><h3 class="font-semibold">Investment history · {historyFor.metadata.name}</h3>{#if references}
@@ -202,11 +203,13 @@
       <p>Last sell: {preciseText(references.lastSell?.precise??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
       {#if plot.length}
       <h4 class="mt-3 font-semibold">Recorded execution prices (recording dates)</h4>
-      <svg viewBox="0 0 400 160" class="w-full max-w-xl" role="img" aria-label="Historical recorded buy and sell prices">
+      <svg viewBox="0 0 400 180" class="w-full max-w-xl" role="img" aria-label="Historical recorded buy and sell prices">
         <path d="M20 20 V140 H380" fill="none" stroke="#94a3b8"/>
         <polyline points={plot.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#94a3b8" stroke-width="1.5"/>
         {#each plot as p (p.id)}<circle cx={p.x} cy={p.y} r="4" fill={p.side==='buy'?'#2563eb':'#059669'}><title>{p.side} · {date(p.at)} · {preciseText(p.price,historyFor)}</title></circle>{/each}
+      <text x="20" y="158" font-size="9" fill="#475569">{new Date(Number(plot[0].at/1000000n)).toLocaleDateString()}</text><text x="380" y="158" text-anchor="end" font-size="9" fill="#475569">{new Date(Number(plot.at(-1).at/1000000n)).toLocaleDateString()}</text>
       </svg>
+      <p class="text-xs text-slate-500">Price range: {preciseText(plot.reduce((v,p)=>p.price<v?p.price:v,plot[0].price),historyFor)} – {preciseText(plot.reduce((v,p)=>p.price>v?p.price:v,plot[0].price),historyFor)}</p>
       <p class="text-xs text-slate-500">Blue: buy · Green: sell. Recorded transaction prices only, not market history. Dates and exact prices are listed below.</p>
       {/if}
       <h4 class="mt-3 font-semibold">Investment cycles</h4>
