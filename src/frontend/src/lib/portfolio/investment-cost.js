@@ -15,6 +15,8 @@ export function costReferences(item) {
 export function previewTrade(item, side, quantity, amount, fee = 0n) {
   if (![quantity, amount, fee].every(v => typeof v === 'bigint' && v >= 0n) || quantity === 0n)
     throw new Error('Enter valid quantity, total amount and fee');
+  const max=10n**36n;
+  if(side==='buy'&&(quantity>max||amount+fee>max||item.quantity+quantity>max||item.cost+amount+fee>max)||side==='sell'&&(amount>max||fee>max))throw new Error('Amount exceeds journal limit');
   let next = {...item};
   if (side === 'buy') {
     if (amount === 0n) throw new Error('Purchase amount must be positive');
@@ -27,7 +29,7 @@ export function previewTrade(item, side, quantity, amount, fee = 0n) {
     next.cost -= released;
     next.realized += amount - fee - released;
   } else throw new Error('Unknown trade side');
-  return {...costReferences(next), quantity: next.quantity, realized: next.realized, realizedChange: next.realized - item.realized};
+  return {...costReferences(next), precise:preciseReferences(next), quantity: next.quantity, realized: next.realized, realizedChange: next.realized - item.realized};
 }
 
  // Replay complete, ascending journal history; never infer cycles from a partial page.
@@ -41,13 +43,13 @@ export function tradeHistoryReferences(events, decimals) {
       const t=a.buy??a.opening;
       if(quantity===0n){cycle={start:e.at,end:null,invested:0n,realized:0n};cycles.push(cycle);}
       quantity+=t.quantity;cost+=t.amount+(t.fee??0n);cycle.invested+=t.amount+(t.fee??0n);
-      if('buy' in a)lastBuy={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
+      if('buy' in a)lastBuy={price:unitPrice(t.amount,t.quantity,decimals),precise:precisePrice(t.amount,t.quantity,decimals),at:e.at};
     } else if ('sell' in a) {
       const t=a.sell;
       if(!cycle || t.quantity>quantity || t.quantity===0n)throw new Error('Incomplete trade history');
       const released=t.quantity===quantity?cost:cost*t.quantity/quantity;
       quantity-=t.quantity;cost-=released;cycle.realized+=t.amount-t.fee-released;
-      lastSell={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
+      lastSell={price:unitPrice(t.amount,t.quantity,decimals),precise:precisePrice(t.amount,t.quantity,decimals),at:e.at};
       if(quantity===0n){cycle.end=e.at;cycle=null;}
     }
   }
