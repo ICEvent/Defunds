@@ -53,7 +53,7 @@
   async function open(kind,item=null){
     form=kind;selected=item;error='';success='';pending=null;name='';note='';source='';quantity='';amount='';fee='0';
     definitionId=definitions[0]?.key??'';currencyId=currencies.find(c=>c.enabled)?.id??'';
-    locationId=(kind==='sell'||kind==='transfer'?item?.accounts.find(a=>a.quantity>0n)?.locationId:locations.find(bookable)?.id)?.toString()??'';
+    locationId=(kind==='sell'||kind==='transfer'?item?.accounts.find(a=>a.quantity>0n)?.locationId:locations.find(l=>bookable(l)&&(kind!=='opening'||!item.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)))?.id)?.toString()??'';
     targetId='';await tick();formElement?.querySelector('input,select,textarea')?.focus();
   }
   async function submit(){
@@ -95,7 +95,7 @@
         if(page===20)throw new Error('History exceeds supported limit');
       }
       const refs=tradeHistoryReferences(all,item.metadata.decimals);
-      if(refs.quantity!==item.quantity||refs.cost!==item.cost)throw new Error('Investment changed; refresh before viewing cost history');
+      if(BigInt(all.length)!==item.revision||refs.quantity!==item.quantity||refs.cost!==item.cost)throw new Error('Investment changed; refresh before viewing cost history');
       historyFor=item;history=all;more=false;references=refs;}
     catch(e){if(active&&version===epoch)error=e.message;}
     finally{if(active)busy=false;}
@@ -137,7 +137,7 @@
     <div class="mt-4 space-y-4">{#each items as item (item.id)}
       {@const refs = costReferences(item)}
       <article class="rounded-xl border border-slate-200 p-4">
-        <h3 class="font-semibold">{item.metadata.name}</h3><p class="text-sm text-slate-500">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit} · {item.quantity===0n?(item.invested===0n?'Planned':'Exited'):'Holding'}</p>
+        <h3 class="font-semibold">{item.metadata.name}</h3><p class="text-sm text-slate-500">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit} · {item.quantity===0n?(item.invested===0n&&item.revision===1n?'Planned':item.invested===0n?'No holding':'Exited'):'Holding'}</p>
         <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
           {#each [['Total invested',item.invested],['Remaining cost',item.cost],['Current value',value(item)],['Sale proceeds',item.proceeds],['Income',item.income],['Realized P/L',item.realized],['Unrealized P/L',unrealized(item)],['Total P/L',total(item)]] as metric}
             <div><dt class="text-slate-500">{metric[0]}</dt><dd class="mt-1 break-words font-semibold" class:text-rose-700={metric[1]!==null&&metric[1]<0n} class:text-emerald-700={metric[0].includes('P/L')&&metric[1]!==null&&metric[1]>0n}>{money(metric[1],item)}</dd></div>
@@ -205,7 +205,7 @@
       {/if}
       <h4 class="mt-3 font-semibold">Investment cycles</h4>
       {#each references.cycles as cycle,i}
-        <p class="mt-2">Cycle {i+1} · {date(cycle.start)} – {cycle.end===null?'Open':date(cycle.end)} · Purchases {money(cycle.invested,historyFor)} · Realized trade P/L {money(cycle.realized,historyFor)}</p>
+        <p class="mt-2">Cycle {i+1} · {date(cycle.start)} – {cycle.end===null?'Open':date(cycle.end)} · Acquisition cost {money(cycle.invested,historyFor)} · Realized trade P/L {money(cycle.realized,historyFor)}</p>
       {/each}
       <p class="text-xs text-slate-500">Cycle trade P/L excludes standalone income, expenses and transfer fees; lifetime P/L includes them.</p>
     </div>
