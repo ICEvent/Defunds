@@ -1,7 +1,7 @@
 <script>
   function bookable(l){return l.enabled && !('multiChainWallet' in l.kind) && (!('walletAccount' in l.kind)||locations.some(p=>p.id===l.kind.walletAccount.parentId&&p.enabled));}
   import { onDestroy, tick } from 'svelte';
-  import { costReferences, unitPrice, previewTrade, tradeHistoryReferences } from '$lib/portfolio/investment-cost';
+  import { costReferences, unitPrice, previewTrade, tradeHistoryReferences, precisePrice, preciseReferences, PRICE_EXTRA_DECIMALS } from '$lib/portfolio/investment-cost';
   import InvestmentStrategy from './InvestmentStrategy.svelte';
   import { parseUnits, formatUnits } from '$lib/portfolio/amount';
   import { definitionKey } from '$lib/portfolio/locations';
@@ -18,12 +18,15 @@
   $: if((!backend||!principalText)&&context){epoch++;context=null;items=[];locations=[];currencies=[];definitions=[];canWrite=false;form='';selected=null;history=[];historyFor=null;pending=null;error='';success='';loading=false;}
   $: definition=definitions.find(d=>d.key===definitionId);
   $: currency=currencies.find(c=>c.id===currencyId);
+  $: matching=definition&&currency?items.filter(i=>definitionKey(i.metadata.definition)===definition.key&&i.metadata.currencyId===currency.id):[];
+  let separateConfirmed=false;
   function unwrap(r){if('err'in r)throw new Error(r.err);return r.ok;}
   function money(value,item){return value===null?'Awaiting valuation':`${formatSigned(value,item.metadata.moneyDecimals)} ${item.metadata.currency}`;}
   function formatSigned(value,decimals){return value<0n?`−${formatUnits(-value,decimals)}`:formatUnits(value,decimals);}
   function value(item){return item.quantity===0n?0n:item.valuation[0]?.amount??null;}
   function unrealized(item){const v=value(item);return v===null?null:v-item.cost;}
   function total(item){const u=unrealized(item);return u===null?null:item.realized+u;}
+  function preciseText(price,item){return price===null?'—':formatUnits(price,item.metadata.moneyDecimals+PRICE_EXTRA_DECIMALS)+' '+item.metadata.currency+' / '+item.metadata.unit;}
   function priceText(price,item){return price===null?'—':money(price,item)+' / '+item.metadata.unit;}
   function tradePreview(item,side,q,a,f,loc){
     try{
@@ -51,7 +54,7 @@
     finally{if(active&&version===epoch)loading=false;}
   }
   async function open(kind,item=null){
-    form=kind;selected=item;error='';success='';pending=null;name='';note='';source='';quantity='';amount='';fee='0';
+    form=kind;selected=item;separateConfirmed=false;error='';success='';pending=null;name='';note='';source='';quantity='';amount='';fee='0';
     definitionId=definitions[0]?.key??'';currencyId=currencies.find(c=>c.enabled)?.id??'';
     locationId=(kind==='sell'||kind==='transfer'?item?.accounts.find(a=>a.quantity>0n)?.locationId:locations.find(l=>bookable(l)&&(kind!=='opening'||!item.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)))?.id)?.toString()??'';
     targetId='';await tick();formElement?.querySelector('input,select,textarea')?.focus();
@@ -60,6 +63,7 @@
     try{
       let operation;
       if(form==='create'){
+        if(matching.length&&!separateConfirmed)throw new Error('Reuse an existing investment or confirm a separate strategy');
         if(!definition||!currency)throw new Error('Choose an asset and settlement currency');
         operation={create:{name:name.trim(),definition:definition.definition,assetName:definition.name,unit:definition.unit,decimals:definition.decimals,currencyId:currency.id,currency:currency.symbol,moneyDecimals:currency.decimals}};
       }else{
@@ -119,7 +123,7 @@
     if('create'in e.operation)return 'Investment created';
     const a=e.operation.record.action,m=historyFor.metadata,kind=Object.keys(a)[0],v=a[kind];
     if(kind==='opening')return `Opening cost · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · ${locationName(v.locationId)}`;
-    if(kind==='buy'||kind==='sell')return `${kind==='buy'?'Buy':'Sell'} · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · unit price ${priceText(unitPrice(v.amount,v.quantity,m.decimals),historyFor)} · fee ${money(v.fee,historyFor)} · ${locationName(v.locationId)}`;
+    if(kind==='buy'||kind==='sell')return `${kind==='buy'?'Buy':'Sell'} · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · unit price ${preciseText(precisePrice(v.amount,v.quantity,m.decimals),historyFor)} · fee ${money(v.fee,historyFor)} · ${locationName(v.locationId)}`;
     if(kind==='transfer')return `Transfer · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${locationName(v.from)} → ${locationName(v.to)} · fee ${money(v.fee,historyFor)}`;
     if(kind==='expense')return `Expense · ${money(v,historyFor)}`;
     if(kind==='income')return `Income · ${money(v.amount,historyFor)} · fee ${money(v.fee,historyFor)}`;
@@ -136,6 +140,7 @@
     {#if canWrite}<button class="button mt-3" disabled={busy} on:click={()=>open('create')}>+ Add investment</button>{/if}
     <div class="mt-4 space-y-4">{#each items as item (item.id)}
       {@const refs = costReferences(item)}
+      {@const precise = preciseReferences(item)}
       <article class="rounded-xl border border-slate-200 p-4">
         <h3 class="font-semibold">{item.metadata.name}</h3><p class="text-sm text-slate-500">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit} · {item.quantity===0n?(item.invested===0n&&item.revision===1n?'Planned':item.invested===0n?'No holding':'Exited'):'Holding'}</p>
         <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -146,8 +151,8 @@
         <div class="mt-4 rounded-xl bg-slate-50 p-3">
           <h4 class="font-semibold">Cost &amp; performance</h4>
           <dl class="mt-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            <div><dt>Average cost</dt><dd class="font-semibold">{priceText(refs.average,item)}</dd></div>
-            <div><dt>Lifetime break-even</dt><dd class="font-semibold">{priceText(refs.breakEven,item)}</dd></div>
+            <div><dt>Average cost</dt><dd class="font-semibold">{preciseText(precise.average,item)}</dd></div>
+            <div><dt>Lifetime break-even</dt><dd class="font-semibold">{preciseText(precise.breakEven,item)}</dd></div>
             <div><dt>Net capital after realized P/L</dt><dd class="font-semibold">{money(refs.netCapital,item)}</dd></div>
           </dl>
           <p class="mt-2 text-xs text-slate-500">Lifetime break-even includes all recorded realized gains and losses, excludes future sale fees, and is not a price forecast. Reuse this investment after exiting to retain its history.</p>
@@ -174,6 +179,7 @@
           <label class="sm:col-span-2">Investment note<textarea required={form==='opening'} maxlength="2000" bind:value={note}></textarea></label>
         {/if}
       </fieldset>
+      {#if form==='create'&&matching.length}<div class="mt-3 rounded-xl bg-amber-50 p-3 text-sm"><p>Existing cost journals for this asset and currency. Reuse one to retain lifetime gains.</p>{#each matching as existing}<button type="button" class="button mt-2" on:click={()=>open('buy',existing)}>Reuse {existing.metadata.name}</button>{/each}<label class="mt-2"><span><input type="checkbox" style="width:auto" bind:checked={separateConfirmed}/> Create a separate strategy with independent cost history</span></label></div>{/if}
       {#if form==='opening'}<p class="mt-3 text-sm text-amber-800">Enter existing holdings and their known historical cost including acquisition fees. This is not a new purchase. Unknown cost must not be entered as zero. Explain the source in the note. Available before any non-opening journal entry. To add another wallet, open Investment history first. Each location can be initialized once; no Portfolio balances change.</p>{/if}
       {#if preview}
         <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
