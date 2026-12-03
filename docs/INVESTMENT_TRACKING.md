@@ -95,3 +95,19 @@ No Portfolio balance is modified. Dates reflect recording time.
 Trade previews are analytical only. Cycle P/L includes sales and purchase/sale
 fees but excludes standalone income, expenses and transfer fees. The chart
 shows recorded execution prices rather than market quotes.
+
+### Deployment compatibility
+
+The opening action extends the Candid variant returned by investment history.
+Regenerate backend declarations and rebuild the frontend against the new
+interface before deploying. Older clients may fail to decode history containing
+opening entries; do not enable opening entry writes while older clients must
+remain supported. The existing stable-state upgrade test is necessary but does
+not prove old-client decoding compatibility. Preserve the old WASM and take
+a state backup before deployment; do not downgrade after writing new variants
+without a tested migration.
+
+Displayed prices use eight extra fractional digits beyond settlement precision.
+Break-even is rounded upward at that display precision; journal amounts and
+cost release arithmetic remain unchanged. Separate strategies require explicit
+confirmation in the UI, not a backend uniqueness constraint.
