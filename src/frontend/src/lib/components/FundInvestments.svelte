@@ -1,7 +1,7 @@
 <script>
   function bookable(l){return l.enabled && !('multiChainWallet' in l.kind) && (!('walletAccount' in l.kind)||locations.some(p=>p.id===l.kind.walletAccount.parentId&&p.enabled));}
   import { onDestroy, tick } from 'svelte';
-  import { costReferences, unitPrice, previewTrade } from '$lib/portfolio/investment-cost';
+  import { costReferences, unitPrice, previewTrade, tradeHistoryReferences } from '$lib/portfolio/investment-cost';
   import InvestmentStrategy from './InvestmentStrategy.svelte';
   import { parseUnits, formatUnits } from '$lib/portfolio/amount';
   import { definitionKey } from '$lib/portfolio/locations';
@@ -80,9 +80,22 @@
       finally{if(active)busy=false;}
     }catch(e){error=e.message;}
   }
+  let references=null;
+  $: if(!historyFor) references=null;
   async function showHistory(item,append=false){
     const version=epoch;busy=true;error='';
-    try{const batch=unwrap(await backend.listFundInvestmentHistory(fundId,item.id,append?(history.at(-1)?.id??0n):0n,50n));if(!active||version!==epoch)return;historyFor=item;history=append?[...history,...batch]:batch;more=batch.length===50;}
+    try{const actor=backend,id=fundId;
+      const all=[];let cursor=0n;
+      for(let page=0;page<21;page++){
+        const batch=unwrap(await actor.listFundInvestmentHistory(id,item.id,cursor,100n));
+        if(!active||version!==epoch)return;
+        for(const e of batch){if(e.id<=cursor)throw new Error('Invalid history order');cursor=e.id;all.push(e);}
+        if(batch.length<100)break;
+        if(page===20)throw new Error('History exceeds supported limit');
+      }
+      const refs=tradeHistoryReferences(all,item.metadata.decimals);
+      if(refs.quantity!==item.quantity||refs.cost!==item.cost)throw new Error('Investment changed; refresh before viewing cost history');
+      historyFor=item;history=all;more=false;references=refs;}
     catch(e){if(active&&version===epoch)error=e.message;}
     finally{if(active)busy=false;}
   }
@@ -159,7 +172,17 @@
       <div class="mt-3 flex gap-2"><button type="submit" class="button" disabled={busy}>{busy?'Saving…':'Save investment'}</button><button type="button" class="button" disabled={busy} on:click={()=>{form='';pending=null;error='';}}>Cancel investment</button></div>
     </form>
   {/if}
-  {#if historyFor}<div class="mt-5 border-t pt-4"><h3 class="font-semibold">Investment history · {historyFor.metadata.name}</h3><ol class="mt-3 space-y-3 text-sm">{#each history as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol>{#if more}<button class="button mt-3" disabled={busy} on:click={()=>showHistory(historyFor,true)}>More investment history</button>{/if}</div>{/if}
+  {#if historyFor}<div class="mt-5 border-t pt-4"><h3 class="font-semibold">Investment history · {historyFor.metadata.name}</h3>{#if references}
+    <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
+      <p>Last buy: {priceText(references.lastBuy?.price??null,historyFor)} {references.lastBuy?date(references.lastBuy.at):''}</p>
+      <p>Last sell: {priceText(references.lastSell?.price??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
+      <h4 class="mt-3 font-semibold">Investment cycles</h4>
+      {#each references.cycles as cycle,i}
+        <p class="mt-2">Cycle {i+1} · {date(cycle.start)} – {cycle.end===null?'Open':date(cycle.end)} · Purchases {money(cycle.invested,historyFor)} · Realized trade P/L {money(cycle.realized,historyFor)}</p>
+      {/each}
+      <p class="text-xs text-slate-500">Cycle trade P/L excludes standalone income, expenses and transfer fees; lifetime P/L includes them.</p>
+    </div>
+    {/if}<ol class="mt-3 space-y-3 text-sm">{#each history as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol>{#if more}<button class="button mt-3" disabled={busy} on:click={()=>showHistory(historyFor,true)}>More investment history</button>{/if}</div>{/if}
 </section>
 
 <style>
