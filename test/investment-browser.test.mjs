@@ -19,7 +19,13 @@ try{
   await region.getByLabel('Investment asset',{exact:true}).selectOption('asset:2');
   await region.getByRole('button',{name:'Save investment',exact:true}).click();
   await region.getByRole('status').waitFor();
-  async function start(name){await region.getByRole('button',{name,exact:true}).click();}
+  async function start(name){
+    if(['Value holding','Transfer','Income'].includes(name)){
+      const summary=region.getByText('More actions',{exact:true});
+      if(!await summary.locator('..').evaluate(details=>details.open))await summary.click();
+    }
+    await region.getByRole('button',{name,exact:true}).click();
+  }
   async function save(){await region.getByRole('button',{name:'Save investment',exact:true}).click();await region.getByRole('status').waitFor();}
   // Changing the adjacent location configuration must refresh the investment
   // selectors without using Refresh investments (PR review regression).
@@ -52,8 +58,13 @@ try{
   await start('Sell');await region.getByLabel('Investment quantity (ETH)').fill('30');await region.getByLabel('Investment amount (TEST)').fill('400');await save();
   await start('Value holding');await region.getByLabel('Total holding value (TEST)').fill('650');await region.getByLabel('Valuation source').fill('Manual market estimate');await save();
   assert.match(await region.innerText(),/Total P\/L\s+50 TEST/);
+  const details=region.getByText('Cost & holdings details',{exact:true});
+  assert.equal(await region.getByText('Unrealized P/L',{exact:true}).isVisible(),false);
+  await details.click();
   assert.match(await region.innerText(),/Unrealized P\/L\s+−50 TEST/);
   const strategy=region.getByRole('region',{name:'Investment strategy & decision journal',exact:true});
+  assert.equal(await strategy.isVisible(),false);
+  await region.getByText('Strategy, analysis & decisions',{exact:true}).click();
   await strategy.getByText('Edit saved strategy',{exact:true}).click();
   await strategy.getByLabel('Investment thesis & review conditions').fill('Long term; reassess concentration each week');
   await strategy.getByLabel('Saved concentration limit (%)').fill('60');
@@ -82,8 +93,11 @@ try{
   await followup.getByText('Reassessed thesis and valuation',{exact:true}).waitFor();
   assert.equal(await followup.getByRole('button',{name:'Save review',exact:true}).count(),0);
   await start('Transfer');await region.getByLabel('Investment quantity (ETH)').fill('20');await region.getByLabel('Destination location').selectOption('2');await save();
+  await details.click();
   assert.match(await region.innerText(),/Wallet B · 20 ETH/);assert.match(await region.innerText(),/Total P\/L\s+50 TEST/);
   await start('Investment history');await region.getByText('Investment history · Test strategy',{exact:true}).waitFor();assert.match(await region.innerText(),/Transfer · 20 ETH/);
+  await start('Close history');
+  assert.equal(await region.getByText('Investment history · Test strategy',{exact:true}).count(),0);
   const output=`${process.env.PORTFOLIO_SCREENSHOTS||'/tmp/portfolio-browser-screenshots'}/investments`;
   await mkdir(output,{recursive:true});await page.screenshot({path:`${output}/desktop.png`,fullPage:true});
   await page.setViewportSize({width:390,height:844});await start('Income');await region.getByLabel('Investment amount (TEST)').fill('40');
