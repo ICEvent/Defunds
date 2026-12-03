@@ -53,3 +53,12 @@ test('opening cost is not a historical buy',()=>{
  assert.equal(r.cycles[0].invested,400000n);
  assert.equal(unitPrice(r.cost,r.quantity,8),160000n);
 });
+
+import {replayInvestment} from '../src/frontend/src/lib/portfolio/investment.js';
+test('multi-wallet opening and sale agree with pooled replay',()=>{
+ const events=[{id:'1',at:1n,kind:'opening',account:'a',quantity:100n,amount:1600n},{id:'2',at:2n,kind:'opening',account:'b',quantity:50n,amount:900n},{id:'3',at:3n,kind:'sell',account:'b',quantity:50n,amount:1000n}];
+ const r=replayInvestment(events);
+ assert.equal(r.cost,1667n);assert.equal(r.realized,167n);
+ assert.throws(()=>replayInvestment([...events,{id:'4',at:4n,kind:'opening',account:'c',quantity:1n,amount:1n}]));
+ assert.throws(()=>replayInvestment([events[0],{...events[1],account:'a'}]));
+});
