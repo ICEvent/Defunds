@@ -62,3 +62,12 @@ test('multi-wallet opening and sale agree with pooled replay',()=>{
  assert.throws(()=>replayInvestment([...events,{id:'4',at:4n,kind:'opening',account:'c',quantity:1n,amount:1n}]));
  assert.throws(()=>replayInvestment([events[0],{...events[1],account:'a'}]));
 });
+
+import {precisePrice,preciseReferences} from '../src/frontend/src/lib/portfolio/investment-cost.js';
+test('sub-cent prices remain visible',()=>{
+ assert.equal(precisePrice(3456n,1000000n,2),34560000n);
+ assert.equal(preciseReferences({quantity:3n,cost:1n,realized:0n,metadata:{decimals:0}}).breakEven,33333334n);
+});
+test('preview rejects oversized amounts',()=>{
+ assert.throws(()=>previewTrade(item,'buy',1n,10n**37n));
+});
