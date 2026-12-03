@@ -45,3 +45,11 @@ test('cycles preserve last sell after reentry',()=>{
 test('incomplete sale history is rejected',()=>{
  assert.throws(()=>tradeHistoryReferences([{at:1n,operation:{record:{action:{sell:{quantity:1n,amount:1n,fee:0n}}}}}],8));
 });
+
+test('opening cost is not a historical buy',()=>{
+ const r=tradeHistoryReferences([{at:1n,operation:{record:{action:{opening:{quantity:250000000n,amount:400000n,locationId:1n}}}}}],8);
+ assert.equal(r.lastBuy,null);
+ assert.equal(r.cost,400000n);
+ assert.equal(r.cycles[0].invested,400000n);
+ assert.equal(unitPrice(r.cost,r.quantity,8),160000n);
+});
