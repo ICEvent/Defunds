@@ -1,4 +1,5 @@
 <script>
+  import FormDialog from './common/FormDialog.svelte';
   function bookable(l){return l.enabled && !('multiChainWallet' in l.kind) && (!('walletAccount' in l.kind)||locations.some(p=>p.id===l.kind.walletAccount.parentId&&p.enabled));}
   import { onDestroy, tick } from 'svelte';
   import { costReferences, unitPrice, previewTrade, tradeHistoryReferences, precisePrice, preciseReferences, PRICE_EXTRA_DECIMALS } from '$lib/portfolio/investment-cost';
@@ -7,7 +8,8 @@
   import { definitionKey } from '$lib/portfolio/locations';
   export let backend, fundId, principalText = '', refreshToken = 0;
   let strategy={policy:[],policies:[],decisions:[]};
-  let items=[], locations=[], currencies=[], definitions=[], canWrite=false;
+  export let items=[];
+  let locations=[], currencies=[], definitions=[], canWrite=false;
   let loading=false,busy=false,error='',success='',context,epoch=0,active=true,pending=null;
   let form='',selected=null,history=[],historyFor=null,formElement,historyHeading,returnFocus;
   let historyVisible=false;
@@ -159,7 +161,7 @@
       {#if canWrite}<button class="button primary" disabled={busy||loading} on:click={(event)=>open('create',null,event.currentTarget)}>+ Add investment</button>{/if}
     </div>
   </header>
-  {#if error}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
+  {#if error&&!form}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
   {#if success}<p role="status" class="mt-3 text-sm text-emerald-700">{success}</p>{/if}
   <details class="mt-6 rounded-xl border border-slate-200 p-4">
     <summary>Strategy, analysis &amp; decisions</summary>
@@ -170,8 +172,10 @@
     {/if}
   </details>
   {#if form&&canWrite}
-    <form bind:this={formElement} aria-label="Investment entry" class="mt-5 rounded-xl border border-slate-200 p-4" on:submit|preventDefault={()=>submit()}>
+    <FormDialog label={actions[form]} {busy} dismiss={closeEntry}>
+    <form bind:this={formElement} aria-label="Investment entry" on:submit|preventDefault={()=>submit()}>
       <h3 class="font-semibold">{actions[form]}{#if selected} · {selected.metadata.name}{/if}</h3>
+      {#if error}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
       <fieldset disabled={busy} class="mt-3 grid gap-3 sm:grid-cols-2">
         {#if form==='create'}
           <label>Investment name<input required maxlength="120" bind:value={name}/></label>
@@ -201,6 +205,7 @@
       <p class="mt-3 text-xs text-slate-500">Saved entries update the journal only. Purchase fees increase cost, and other fees reduce realized P/L. Enter fees in the settlement currency.</p>
       <div class="mt-3 flex flex-wrap gap-2"><button type="submit" class="button primary" disabled={busy}>{busy?'Saving…':'Save investment'}</button>{#if form==='opening'}<button type="button" class="button" disabled={busy} on:click={()=>{if(formElement.reportValidity())void submit(true);}}>Save &amp; add another location</button>{/if}<button type="button" class="button" disabled={busy} on:click={closeEntry}>Cancel investment</button></div>
     </form>
+    </FormDialog>
   {/if}
   {#if historyVisible&&historyFor}<div class="mt-5 rounded-xl border border-slate-200 p-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -227,7 +232,7 @@
       {/each}
       <p class="text-xs text-slate-500">Cycle trade P/L excludes standalone income, expenses and transfer fees; lifetime P/L includes them.</p>
     </div>
-    {/if}<ol class="mt-3 space-y-3 text-sm">{#each history as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol></div>{/if}
+    {/if}<ol class="mt-3 space-y-3 text-sm">{#each [...history].reverse() as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol></div>{/if}
   {#if loading}
     <p class="py-6">Loading investments…</p>
   {:else}
@@ -235,7 +240,7 @@
       <h3 class="font-semibold">Investment overview</h3>
       <p class="text-xs text-slate-600">Valuation coverage {items.filter(i=>value(i)!==null).length} / {items.length}</p>
     </div>
-    <div class="mt-4 grid gap-4">
+    <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
       {#each items as item (item.id)}
         {@const refs = costReferences(item)}
         {@const precise = preciseReferences(item)}
@@ -248,7 +253,7 @@
             </div>
             <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{item.quantity===0n?(item.invested===0n&&item.revision===1n?'Planned':item.invested===0n?'No holding':'Exited'):'Holding'}</span>
           </div>
-          <dl class="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-3 text-sm md:grid-cols-4">
+          <dl class="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-3 text-sm 2xl:grid-cols-4">
             <div><dt>Average cost</dt><dd class="metric">{preciseText(precise.average,item)}</dd></div>
             <div><dt>Lifetime break-even</dt><dd class="metric">{preciseText(precise.breakEven,item)}</dd></div>
             <div><dt>Current value</dt><dd class="metric">{money(value(item),item)}</dd></div>
@@ -277,7 +282,7 @@
           {/if}
           <details class="mt-3 border-t border-slate-200 pt-3">
             <summary>Cost &amp; holdings details</summary>
-            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm 2xl:grid-cols-4">
               {#each [['Total invested',item.invested],['Remaining cost',item.cost],['Sale proceeds',item.proceeds],['Income',item.income],['Realized P/L',item.realized],['Unrealized P/L',unrealized(item)],['Net capital after realized P/L',refs.netCapital]] as metric}
                 <div><dt>{metric[0]}</dt><dd class="metric" class:text-rose-700={metric[1]!==null&&metric[1]<0n} class:text-emerald-700={metric[0].includes('P/L')&&metric[1]!==null&&metric[1]>0n}>{money(metric[1],item)}</dd></div>
               {/each}

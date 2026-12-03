@@ -18,7 +18,13 @@ try {
   }
  };
  assert.equal(await nav.getByRole('button',{name:'holdings',exact:true}).count(),0);
- await page.getByRole('button',{name:'+ Add asset definition',exact:true}).click();
+ const addDefinition=page.getByRole('button',{name:'+ Add asset definition',exact:true});
+ await addDefinition.click();
+ await page.getByRole('dialog',{name:'Portfolio record'}).waitFor();
+ await page.keyboard.press('Escape');
+ await page.getByRole('dialog').waitFor({state:'hidden'});
+ assert.equal(await addDefinition.evaluate(button=>button===document.activeElement),true);
+ await addDefinition.click();
  await page.getByLabel('Name',{exact:true}).fill('Test shares');
  await page.getByLabel('Unit',{exact:true}).fill('share');
  assert.equal(await page.getByLabel('Opening quantity',{exact:true}).count(),0);
@@ -27,10 +33,10 @@ try {
  assert.equal(await page.evaluate(()=>window.portfolioFixture.assets.find(a=>a.name==='Test shares').quantity),0n);
  const definitionRow=page.getByRole('row').filter({hasText:'Test shares'});
  await definitionRow.getByRole('button',{name:'Archive',exact:true}).click();
- await page.getByRole('button',{name:'Save record',exact:true}).click();
+ await page.getByRole('button',{name:'Archive asset',exact:true}).click();
  await page.getByLabel('Show archived',{exact:true}).check();
  await definitionRow.getByRole('button',{name:'Restore',exact:true}).click();
- await page.getByRole('button',{name:'Save record',exact:true}).click();
+ await page.getByRole('button',{name:'Restore asset',exact:true}).click();
  await definitionRow.getByRole('button',{name:'Archive',exact:true}).waitFor();
  for(const name of ['Broker A','Broker B']){
   await step('locations');
@@ -46,7 +52,7 @@ try {
   await page.getByLabel('Asset definition',{exact:true}).selectOption({label:'Test shares'});
   await page.getByLabel('Holding location',{exact:true}).selectOption({label:name});
   await page.getByLabel('Fund-owned quantity',{exact:true}).fill(name==='Broker A'?'2':'3');
-  await page.getByRole('button',{name:'Save location record',exact:true}).click();
+  await page.getByRole('button',{name:'Save holding',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Location portfolio saved'}).waitFor();
  }
  await step('definitions');
@@ -58,10 +64,29 @@ try {
  assert.match(await group.innerText(),/Broker A[\s\S]*2 share/);
  assert.match(await group.innerText(),/Broker B[\s\S]*3 share/);
  assert.equal(await group.getByText('Unassigned',{exact:true}).count(),0);
+ const movementHistory=page.getByText('Location & movement history',{exact:true});
+ await movementHistory.click();
+ const movementRows=movementHistory.locator('..').locator('ol li strong');
+ await movementRows.nth(3).waitFor();
+ assert.deepEqual(await movementRows.allTextContents(),['create','addLocation','create','addLocation']);
+ await movementHistory.click();
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await step('holdings');
  await page.locator('td[data-label="Location"]').filter({hasText:'Broker A'}).waitFor();
+ await page.getByLabel('Show archived',{exact:true}).uncheck();
+ const brokerRow=page.getByRole('row').filter({has:page.locator('td[data-label="Location"]').filter({hasText:'Broker A'})});
+ await brokerRow.getByText('Archive available at zero quantity').waitFor();
+ await brokerRow.getByRole('button',{name:'Decrease',exact:true}).click();
+ await page.getByLabel('Quantity',{exact:true}).fill('2');
+ await page.getByRole('button',{name:'Save record',exact:true}).click();
+ await brokerRow.getByRole('button',{name:'Archive',exact:true}).click();
+ await page.getByRole('button',{name:'Archive asset',exact:true}).click();
+ await brokerRow.waitFor({state:'hidden'});
+ await page.getByLabel('Show archived',{exact:true}).check();
+ await brokerRow.getByRole('button',{name:'Restore',exact:true}).click();
+ await page.getByRole('button',{name:'Restore asset',exact:true}).click();
+ await brokerRow.getByRole('button',{name:'Archive',exact:true}).waitFor();
  await page.getByLabel('Test role').selectOption('member');
  await step('definitions');
  await page.getByRole('cell',{name:'Test shares',exact:false}).waitFor();

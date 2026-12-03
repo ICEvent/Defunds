@@ -11,13 +11,14 @@
   import { goto } from "$app/navigation";
   import { Principal } from "@dfinity/principal";
   import { AuthClient } from "@dfinity/auth-client";
-  import { showNotification } from "$lib/stores/notification";
+  import FormDialog from "$lib/components/common/FormDialog.svelte";
+  import { showNotification as notify } from "$lib/stores/notification";
   import { hideProgress, showProgress } from "$lib/stores/progress";
   import { getCurrencyName, getDecimalsByCurrency } from "$lib/utils/currency.utils";
 
   let activeSection = "portfolio";
   let configuration = "", showTreasury = false;
-  let locationPositions = [], fundLocations = [], manageHoldings = false;
+  let investments = [], locationPositions = [], fundLocations = [], manageHoldings = false;
   $: fundSections = [
     { id: "portfolio", label: "Portfolio" },
     ...(isAuthed && (isCreator || isMember) ? [
@@ -244,9 +245,21 @@
     return Number((power * 10_000n) / totalVotingPower) / 100;
   }
 
+  let dialogError = "";
+  $: if (!showEditFund && !showAddMember && !showCreateProposal && !editingNameFor && !editingPowerFor) dialogError = "";
+
+  function showNotification(message, type) {
+    if (type === "error" && (showEditFund || showAddMember || showCreateProposal || editingNameFor || editingPowerFor)) {
+      dialogError = message;
+    } else {
+      notify(message, type);
+    }
+  }
+
   async function runAction(name, action, successMessage) {
     if (busyAction) return false;
     busyAction = name;
+    dialogError = "";
     try {
       const result = await action();
       if (result && Object.prototype.hasOwnProperty.call(result, "ok")) {
@@ -536,7 +549,10 @@
     </section>
 
     {#if showEditFund && isCreator}
-      <section class="mt-6 rounded-2xl border border-sky-200 bg-sky-50/70 p-5 shadow-sm sm:p-6">
+      <FormDialog label="Edit fund" busy={Boolean(busyAction)} dismiss={()=>showEditFund = false}>
+
+          {#if dialogError}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>{/if}
+
         <div class="flex flex-col gap-1">
           <h2 class="text-xl font-semibold text-slate-950">Edit fund</h2>
           <p class="text-sm text-slate-600">Update the fund identity and visibility. Private funds are readable only by members.</p>
@@ -561,7 +577,8 @@
             </button>
           </div>
         </div>
-      </section>
+
+      </FormDialog>
     {/if}
 
     <nav aria-label="Fund sections" class="mt-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
@@ -574,8 +591,9 @@
     <div id="fund-portfolio" hidden={activeSection !== "portfolio"}>
     {#if isAuthed && (isCreator || isMember)}
       <div class="mt-5 flex flex-wrap gap-2">
+        <button type="button" aria-pressed={configuration === "definitions"} aria-controls="fund-asset-workspace" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700" on:click={()=>configuration=configuration==="definitions"?"":"definitions"}>Manage asset definitions</button>
         <details><summary class="cursor-pointer rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Portfolio settings</summary><div class="mt-2 flex flex-wrap gap-2">
-        {#each [{id:"definitions",label:"Manage asset definitions"},{id:"locations",label:"Manage locations"},{id:"currencies",label:"Manage currencies"}] as item}
+        {#each [{id:"locations",label:"Manage locations"},{id:"currencies",label:"Manage currencies"}] as item}
           <button type="button" aria-pressed={configuration === item.id} aria-controls="fund-configuration" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700" on:click={()=>configuration=configuration===item.id?"":item.id}>{configuration===item.id?"Close":item.label}</button>
         {/each}
         </div></details>
@@ -592,7 +610,7 @@
         <FundCurrencies catalogOnly={configuration === "currencies"} {backend} fundId={groupId} {principalText} {isCreator} on:balances={(event)=>treasury=event.detail} on:changed={()=>locationRefresh++} on:currencies={(event) => { fundCurrencies = event.detail.currencies; if (!fundCurrencies.some(c => c.id === proposalCurrencyId && c.enabled)) proposalCurrencyId = fundCurrencies.find(c => c.enabled)?.id ?? ""; }} />
       </div>
       <div id="fund-location-workspace" hidden={Boolean(configuration) && configuration !== "locations"} class="min-w-0">
-        <LocationPortfolio on:configure={(event)=>configuration=event.detail} {manageHoldings} on:manageholdings={()=>manageHoldings=!manageHoldings} view={configuration === "locations" ? "locations" : "portfolio"} on:snapshot={(event)=>{locationPositions=event.detail.positions;fundLocations=event.detail.locations;}} {backend} fundId={groupId} {principalText} {treasury} refreshToken={locationRefresh} on:links={(event)=>linkedMovementEvents=event.detail} on:changed={()=>assetRefresh++} />
+        <LocationPortfolio {investments} on:configure={(event)=>configuration=event.detail} {manageHoldings} on:manageholdings={()=>manageHoldings=!manageHoldings} view={configuration === "locations" ? "locations" : "portfolio"} on:snapshot={(event)=>{locationPositions=event.detail.positions;fundLocations=event.detail.locations;}} {backend} fundId={groupId} {principalText} {treasury} refreshToken={locationRefresh} on:links={(event)=>linkedMovementEvents=event.detail} on:changed={()=>assetRefresh++} />
       </div>
       <div id="fund-asset-workspace" hidden={!(configuration === "definitions" || (!configuration && manageHoldings))} class="min-w-0">
         <GroupPortfolio view={configuration === "definitions" ? "definitions" : "holdings"} positions={locationPositions} locations={fundLocations} {backend} fundId={groupId} {principalText} {isCreator} members={canonicalMembers} refreshToken={assetRefresh} blockedReversals={linkedMovementEvents} on:changed={()=>locationRefresh++} />
@@ -617,7 +635,7 @@
     </div>
     {#if isAuthed && (isCreator || isMember)}
       <div id="fund-investments" hidden={activeSection !== "investments"} class="min-w-0">
-        <FundInvestments {backend} fundId={groupId} {principalText} refreshToken={locationRefresh + assetRefresh} />
+        <FundInvestments bind:items={investments} {backend} fundId={groupId} {principalText} refreshToken={locationRefresh + assetRefresh} />
       </div>
 
     {/if}
@@ -637,23 +655,32 @@
       </div>
 
       {#if showAddMember && isCreator}
-        <div class="mt-4 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 lg:grid-cols-[1fr_2fr_160px_auto]">
-          <input bind:value={newMemberName} placeholder="Member name" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500" />
-          <input bind:value={newMemberPrincipal} placeholder="Principal" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 outline-none focus:border-sky-500" />
-          <input bind:value={newMemberVotingPower} inputmode="numeric" placeholder="Voting power" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500" />
-          <button type="button" disabled={Boolean(busyAction)} on:click={addMember} class="rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50">Add</button>
-        </div>
+        <FormDialog label="Add member" busy={Boolean(busyAction)} dismiss={()=>showAddMember = false}>
+          <h3 class="mb-3 text-lg font-semibold">Add member</h3>
+          {#if dialogError}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>{/if}
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          <input bind:value={newMemberName} aria-label="Member name" placeholder="Member name" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500" />
+          <input bind:value={newMemberPrincipal} aria-label="Principal" placeholder="Principal" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 outline-none focus:border-sky-500" />
+          <input bind:value={newMemberVotingPower} inputmode="numeric" aria-label="Voting power" placeholder="Voting power" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500" />
+          <button type="button" disabled={Boolean(busyAction)} on:click={()=>showAddMember = false} class="rounded-xl border border-slate-300 px-4 py-2 text-sm">Cancel</button>
+            <button type="button" disabled={Boolean(busyAction)} on:click={addMember} class="rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50">Add</button>
+          </div>
+        </FormDialog>
       {/if}
 
-      <div class="mt-4 divide-y divide-slate-100 rounded-2xl border border-slate-200">
+      <div class="mt-4 grid items-start gap-3 xl:grid-cols-2">
         {#each canonicalMembers as member (member.principal.toText())}
-          <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 {#if editingNameFor === member.principal.toText()}
-                  <input bind:value={editingNameValue} aria-label="Member name" class="min-w-48 rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
-                  <button type="button" disabled={Boolean(busyAction)} on:click={() => saveMemberName(member)} class="text-sm font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50">Save name</button>
-                  <button type="button" disabled={Boolean(busyAction)} on:click={cancelNameEdit} class="text-sm font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50">Cancel</button>
+                  <FormDialog label="Rename member" busy={Boolean(busyAction)} dismiss={()=>cancelNameEdit()}>
+                    <h3 class="mb-3 text-lg font-semibold">Rename member</h3>
+                    {#if dialogError}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>{/if}
+                    <input bind:value={editingNameValue} aria-label="Member name" class="min-w-48 rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
+                    <button type="button" disabled={Boolean(busyAction)} on:click={() => saveMemberName(member)} class="text-sm font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50">Save name</button>
+                    <button type="button" disabled={Boolean(busyAction)} on:click={cancelNameEdit} class="text-sm font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50">Cancel</button>
+                  </FormDialog>
                 {:else}
                   <span class="font-semibold text-slate-950">{member.name || "Unnamed member"}</span>
                   {#if isCreator}
@@ -674,9 +701,13 @@
               {/if}
               {#if isCreator}
                 {#if editingPowerFor === member.principal.toText()}
-                  <input bind:value={editingPowerValue} inputmode="numeric" aria-label="Voting power" class="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
-                  <button type="button" disabled={Boolean(busyAction)} on:click={() => saveMemberVotingPower(member)} class="text-sm font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50">Save power</button>
-                  <button type="button" disabled={Boolean(busyAction)} on:click={cancelPowerEdit} class="text-sm font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50">Cancel</button>
+                  <FormDialog label="Set voting power" busy={Boolean(busyAction)} dismiss={()=>cancelPowerEdit()}>
+                    <h3 class="mb-3 text-lg font-semibold">Set voting power</h3>
+                    {#if dialogError}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>{/if}
+                    <input bind:value={editingPowerValue} inputmode="numeric" aria-label="Voting power" class="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
+                    <button type="button" disabled={Boolean(busyAction)} on:click={() => saveMemberVotingPower(member)} class="text-sm font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50">Save power</button>
+                    <button type="button" disabled={Boolean(busyAction)} on:click={cancelPowerEdit} class="text-sm font-semibold text-slate-500 hover:text-slate-700 disabled:opacity-50">Cancel</button>
+                  </FormDialog>
                 {:else}
                   <button type="button" disabled={Boolean(busyAction)} on:click={() => startPowerEdit(member)} class="text-sm font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50">Set power</button>
                 {/if}
@@ -716,7 +747,10 @@
       </div>
 
       {#if showCreateProposal && canGovern}
-        <div class="mt-4 grid gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <FormDialog label="New proposal" busy={Boolean(busyAction)} dismiss={()=>showCreateProposal = false}>
+          <h3 class="mb-3 text-lg font-semibold">New proposal</h3>
+          {#if dialogError}<p role="alert" class="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{dialogError}</p>{/if}
+          <div class="mt-4 grid gap-4">
           <div class="grid gap-4 lg:grid-cols-2">
             <label class="grid gap-1.5 text-sm font-medium text-slate-700">
               Title
@@ -727,7 +761,7 @@
               <input bind:value={proposalAmount} inputmode="decimal" placeholder="0.00" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-normal text-slate-900 outline-none focus:border-sky-500" />
             </label>
           </div>
-          {#if isCreator}<button type="button" class="text-left text-sm font-semibold text-sky-700" on:click={()=>{activeSection="portfolio";configuration="currencies";}}>Manage proposal currencies</button>{/if}
+          {#if isCreator}<button type="button" class="text-left text-sm font-semibold text-sky-700" on:click={()=>{showCreateProposal=false;activeSection="portfolio";configuration="currencies";}}>Manage proposal currencies</button>{/if}
           <label class="grid gap-1.5 text-sm font-medium text-slate-700">Proposal currency
             <select bind:value={proposalCurrencyId} class="rounded-xl border border-slate-300 bg-white px-3 py-2.5">{#each fundCurrencies.filter(c => c.enabled) as c}<option value={c.id}>{c.symbol} · {c.id}</option>{/each}</select>
           </label>
@@ -739,12 +773,15 @@
             Rationale
             <textarea bind:value={proposalDescription} rows="4" placeholder="Explain the purpose, expected outcome, and why this amount is appropriate." class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-normal text-slate-900 outline-none focus:border-sky-500"></textarea>
           </label>
-          <div class="flex justify-end">
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" disabled={Boolean(busyAction)} on:click={()=>showCreateProposal = false} class="rounded-xl border border-slate-300 px-4 py-2 text-sm">Cancel</button>
             <button type="button" disabled={Boolean(busyAction)} on:click={createProposal} class="rounded-xl bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50">
               {busyAction === "create-proposal" ? "Creating…" : "Create proposal"}
             </button>
           </div>
         </div>
+        </FormDialog>
+
       {/if}
 
       {#if proposals.length === 0}

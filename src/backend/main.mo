@@ -328,6 +328,15 @@ persistent actor Defunds{
     let size=if(offset >= history.size())0 else Nat.min(limit,history.size()-offset);
     #ok(Array.tabulate<LocationTypes.Receipt>(size,func(i){history[offset+i]}))
   };
+  public shared query ({caller}) func listRecentFundLocationHistory(fundId:Nat,before:?Nat,limit:Nat) : async Result.Result<{entries:[LocationTypes.Receipt]; next:?Nat},Text> {
+    if(not portfolioAccess(fundId,caller,false))return #err("Portfolio access denied");
+    if(limit == 0 or limit > 100)return #err("Limit must be 1..100");
+    let history=Array.filter<LocationTypes.Receipt>(locationState.receipts,func(r){r.fundId == fundId});
+    let end=switch(before){case null history.size();case (?cursor) Nat.min(cursor,history.size())};
+    let count=Nat.min(limit,end);
+    let start=end-count;
+    #ok({entries=Array.tabulate<LocationTypes.Receipt>(count,func(i){history[end-1-i]});next=if(start == 0)null else ?start})
+  };
   public shared ({caller}) func writeFundLocationPortfolio(fundId:Nat,requestId:Text,operation:LocationTypes.Operation) : async Result.Result<LocationTypes.Reply,Text> {
     if(not portfolioAccess(fundId,caller,true))return #err("Portfolio write access denied");
     let fund=switch(groups.getGroup(fundId)){case null return #err("Fund not found");case (?g)g};
@@ -377,6 +386,13 @@ persistent actor Defunds{
     if (limit == 0 or limit > 100) return #err("Limit must be 1..100");
     let found = Array.filter<PortfolioTypes.Event>(portfolioState.events, func(e) { e.fundId == fundId and e.assetId == assetId and e.id > afterId });
     #ok(Array.tabulate<PortfolioTypes.Event>(Nat.min(limit, found.size()), func(i) { found[i] }))
+  };
+
+  public shared query ({caller}) func listRecentFundPortfolioHistory(fundId:Nat,assetId:Nat,beforeId:Nat,limit:Nat) : async Result.Result<[PortfolioTypes.Event],Text> {
+    if(not portfolioAccess(fundId,caller,false))return #err("Portfolio access denied");
+    if(limit == 0 or limit > 100)return #err("Limit must be 1..100");
+    let events=Array.filter<PortfolioTypes.Event>(portfolioState.events,func(e){e.fundId == fundId and e.assetId == assetId and (beforeId == 0 or e.id < beforeId)});
+    #ok(Array.tabulate<PortfolioTypes.Event>(Nat.min(limit,events.size()),func(i){events[events.size()-1-i]}))
   };
 
   public shared query ({ caller }) func getFundPortfolioManagers(fundId : Nat) : async Result.Result<[Principal], Text> {

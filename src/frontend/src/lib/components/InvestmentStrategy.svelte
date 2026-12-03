@@ -1,9 +1,11 @@
 <script>
+  import FormDialog from './common/FormDialog.svelte';
   import { onDestroy, createEventDispatcher } from 'svelte';
   import InvestmentAnalysis from './InvestmentAnalysis.svelte';
   import InvestmentReviews from './InvestmentReviews.svelte';
   export let backend, fundId, items, strategy, canWrite;
   const dispatch=createEventDispatcher();
+  let editor='';
   let active=true,busy=false,error='',message='',pending=null;
   let policy=strategy.policy[0]??null;
   let maxWeight=Number(policy?.rules.maxWeight??25),staleDays=Number(policy?.rules.staleDays??7),shock=Number(policy?.rules.shock??20),thesis=policy?.rules.thesis??'';
@@ -30,7 +32,7 @@
       const result=await backend.writeFundInvestmentStrategy(fundId,pending.id,operation);
       if(!active)return;
       if('err'in result)throw Error(result.err);
-      pending=null;message=kind==='policy'?'Strategy saved':'Decision recorded';dispatch('saved');
+      pending=null;editor='';message=kind==='policy'?'Strategy saved':'Decision recorded';dispatch('saved');
     }catch(e){if(active)error=e.message||'Unable to save. Retry with the same values.';}
     finally{if(active)busy=false;}
   }
@@ -39,10 +41,14 @@
   <h3 id="strategy-heading" class="font-semibold">Investment strategy & decision journal</h3>
   <p class="mt-1 text-sm text-slate-600">{policy?`Saved strategy revision ${policy.revision} · ${date(policy.at)}`:'No saved strategy. Analysis uses editable example rules.'} Strategy updates and decisions use Fund Portfolio write permissions. Saving a decision records intent; it does not execute or approve a trade.</p>
   {#if policy}<p class="mt-2 whitespace-pre-wrap text-sm">{policy.rules.thesis}</p>{/if}
-  {#if error}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
+  {#if error&&!editor}<p role="alert" class="mt-3 text-sm text-rose-800">{error}</p>{/if}
   {#if message}<p role="status" class="mt-3 text-sm text-emerald-700">{message}</p>{/if}
   {#if canWrite}
-    <details class="mt-3"><summary class="cursor-pointer font-semibold">Edit saved strategy</summary>
+    <button type="button" class="mt-3 mr-2" on:click={()=>{editor='policy';error='';}}>Edit saved strategy</button>
+    {#if editor==='policy'}
+    <FormDialog label="Edit saved strategy" {busy} dismiss={()=>editor=''}>
+      <h4 class="font-semibold">Edit saved strategy</h4>
+      {#if error}<p role="alert" class="mt-2 text-sm text-rose-800">{error}</p>{/if}
       <form class="mt-3" on:submit|preventDefault={()=>save('policy')}>
         <fieldset disabled={busy} class="grid gap-3 sm:grid-cols-3">
           <label>Saved concentration limit (%)<input required type="number" min="1" max="100" step="1" bind:value={maxWeight}/></label>
@@ -51,9 +57,15 @@
           <label class="sm:col-span-3">Investment thesis & review conditions<textarea required maxlength="2000" bind:value={thesis}/></label>
         </fieldset>
         <button class="mt-3" disabled={busy}>Save strategy</button>
+        <button type="button" disabled={busy} on:click={()=>editor=''}>Cancel</button>
       </form>
-    </details>
-    <details class="mt-3"><summary class="cursor-pointer font-semibold">Record investment decision</summary>
+    </FormDialog>
+    {/if}
+    <button type="button" class="mt-3 mr-2" on:click={()=>{editor='decision';error='';}}>Record investment decision</button>
+    {#if editor==='decision'}
+    <FormDialog label="Record investment decision" {busy} dismiss={()=>editor=''}>
+      <h4 class="font-semibold">Record investment decision</h4>
+      {#if error}<p role="alert" class="mt-2 text-sm text-rose-800">{error}</p>{/if}
       <form class="mt-3" on:submit|preventDefault={()=>save('decision')}>
         <fieldset disabled={busy} class="grid gap-3 sm:grid-cols-2">
           <label>Decision investment<select required bind:value={investmentId}>{#each items as item}<option value={item.id.toString()}>{item.metadata.name}</option>{/each}</select></label>
@@ -63,8 +75,10 @@
         </fieldset>
         <p class="mt-2 text-xs text-slate-600">Records the investment revision and saved strategy revision. Unsaved simulation settings are not included. Review dates appear in this journal; no notification is scheduled.</p>
         <button class="mt-3" disabled={busy||!items.length}>Save decision</button>
+        <button type="button" disabled={busy} on:click={()=>editor=''}>Cancel</button>
       </form>
-    </details>
+    </FormDialog>
+    {/if}
   {/if}
   <InvestmentReviews {backend} {fundId} {items} {canWrite} policyRevision={policy?.revision??0n}/>
   <InvestmentAnalysis {items} {policy}/>
