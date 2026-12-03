@@ -28,9 +28,17 @@ module {
         var i=old;
         switch(input.action){
           case (#opening(t)) {
-            if(old.revision != 1 or old.quantity != 0 or old.invested != 0)return #err("Opening cost is only allowed as the first journal entry");
-            if(t.locationId == 0 or t.quantity == 0 or t.quantity > max or t.amount > max or not text(input.note,2000))return #err("Opening quantity, known cost and evidence note required");
-            i:={old with quantity=t.quantity;cost=t.amount;invested=t.amount;accounts=put(old.accounts,t.locationId,t.quantity);valuation=null}
+            for(e in s.events.vals()){
+              if(e.fundId == fund and e.investmentId == old.id){
+                switch(e.operation){
+                  case (#create(_)) {};
+                  case (#record(r)) {switch(r.action){case (#opening(_)) {};case (_) return #err("Opening costs must precede all other journal entries")}};
+                }
+              }
+            };
+            if(held(old,t.locationId) != 0)return #err("Opening cost already recorded for this location");
+            if(t.locationId == 0 or t.quantity == 0 or old.quantity+t.quantity > max or old.cost+t.amount > max or not text(input.note,2000))return #err("Opening quantity, known cost and evidence note required");
+            i:={old with quantity=old.quantity+t.quantity;cost=old.cost+t.amount;invested=old.invested+t.amount;accounts=put(old.accounts,t.locationId,t.quantity);valuation=null}
           };
           case (#buy(t)) {
             if(t.locationId == 0 or t.quantity == 0 or t.amount == 0 or t.quantity > max or t.amount+t.fee > max or old.quantity+t.quantity > max or old.cost+t.amount+t.fee > max)return #err("Invalid purchase quantity or amount");
