@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {costReferences,previewTrade,unitPrice} from '../src/frontend/src/lib/portfolio/investment-cost.js';
+import {costReferences,previewTrade,unitPrice,tradeHistoryReferences} from '../src/frontend/src/lib/portfolio/investment-cost.js';
 const item={quantity:100000000n,cost:170000n,realized:20000n,metadata:{decimals:8}};
 test('reentry retains lifetime profit',()=>{
  assert.deepEqual(costReferences(item),{average:170000n,breakEven:150000n,netCapital:150000n});
@@ -29,4 +29,19 @@ test('reject invalid trades',()=>{
  assert.throws(()=>previewTrade(item,'sell',item.quantity+1n,1n));
  assert.throws(()=>previewTrade(item,'buy',1n,0n));
  assert.throws(()=>previewTrade(item,'buy',1n,1n,-1n));
+});
+
+test('cycles preserve last sell after reentry',()=>{
+ const event=(side,amount,at)=>({at,operation:{record:{action:{[side]:{quantity:100000000n,amount,fee:0n}}}}});
+ const r=tradeHistoryReferences([event('buy',160000n,1n),event('sell',180000n,2n),event('buy',170000n,3n)],8);
+ assert.equal(r.cycles.length,2);
+ assert.equal(r.cycles[0].realized,20000n);
+ assert.equal(r.cycles[0].end,2n);
+ assert.equal(r.cycles[1].end,null);
+ assert.equal(r.lastBuy.price,170000n);
+ assert.equal(r.lastSell.price,180000n);
+ assert.equal(r.cost,170000n);
+});
+test('incomplete sale history is rejected',()=>{
+ assert.throws(()=>tradeHistoryReferences([{at:1n,operation:{record:{action:{sell:{quantity:1n,amount:1n,fee:0n}}}}}],8));
 });
