@@ -29,3 +29,27 @@ export function previewTrade(item, side, quantity, amount, fee = 0n) {
   } else throw new Error('Unknown trade side');
   return {...costReferences(next), quantity: next.quantity, realized: next.realized, realizedChange: next.realized - item.realized};
 }
+
+ // Replay complete, ascending journal history; never infer cycles from a partial page.
+export function tradeHistoryReferences(events, decimals) {
+  let quantity=0n, cost=0n, cycle=null, lastBuy=null, lastSell=null;
+  const cycles=[];
+  for (const e of events) {
+    const a=e.operation?.record?.action;
+    if (!a) continue;
+    if ('buy' in a) {
+      const t=a.buy;
+      if(quantity===0n){cycle={start:e.at,end:null,invested:0n,realized:0n};cycles.push(cycle);}
+      quantity+=t.quantity;cost+=t.amount+t.fee;cycle.invested+=t.amount+t.fee;
+      lastBuy={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
+    } else if ('sell' in a) {
+      const t=a.sell;
+      if(!cycle || t.quantity>quantity || t.quantity===0n)throw new Error('Incomplete trade history');
+      const released=t.quantity===quantity?cost:cost*t.quantity/quantity;
+      quantity-=t.quantity;cost-=released;cycle.realized+=t.amount-t.fee-released;
+      lastSell={price:unitPrice(t.amount,t.quantity,decimals),at:e.at};
+      if(quantity===0n){cycle.end=e.at;cycle=null;}
+    }
+  }
+  return {lastBuy,lastSell,cycles,quantity,cost};
+}
