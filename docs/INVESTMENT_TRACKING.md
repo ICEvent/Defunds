@@ -72,7 +72,42 @@ those checks passed until their results are available.
 ## Remaining boundaries
 
 Records use current recording time, not a backdated trade date. Audit-preserving
-correction/reversal, proposal/execution links, evidence attachments, allocation of
-existing positions/opening costs, FX, automatic prices, returns adjusted for cash
+correction/reversal, proposal/execution links, evidence attachments, automatic allocation of
+existing positions, FX, automatic prices, returns adjusted for cash
 flow timing and personal portfolios are not implemented. Verify manual entries
 before saving. The first version deliberately exposes no destructive history edit.
+
+## Cost references and opening holdings (PR #38)
+
+Average cost is remaining cost divided by held quantity. Lifetime break-even is
+max(0, remaining cost minus lifetime realized P/L) divided by held quantity,
+rounded upward to the settlement currency atom. Neither price is defined when
+quantity is zero. Future sale fees are excluded. Reuse the same journal after
+exit to retain realized history; separate journals are not aggregated.
+
+Opening entries record known historical cost including acquisition fees, not
+new purchases. Each location may be initialized once before any other record
+action. An evidence note is mandatory. Unknown cost is not zero. Earlier
+realized profits are not imported by this operation. Opening entries contribute
+to invested capital and pooled cost, but not the last execution price.
+No Portfolio balance is modified. Dates reflect recording time.
+
+Trade previews are analytical only. Cycle P/L includes sales and purchase/sale
+fees but excludes standalone income, expenses and transfer fees. The chart
+shows recorded execution prices rather than market quotes.
+
+### Deployment compatibility
+
+The opening action extends the Candid variant returned by investment history.
+Regenerate backend declarations and rebuild the frontend against the new
+interface before deploying. Older clients may fail to decode history containing
+opening entries; do not enable opening entry writes while older clients must
+remain supported. The existing stable-state upgrade test is necessary but does
+not prove old-client decoding compatibility. Preserve the old WASM and take
+a state backup before deployment; do not downgrade after writing new variants
+without a tested migration.
+
+Displayed prices use eight extra fractional digits beyond settlement precision.
+Break-even is rounded upward at that display precision; journal amounts and
+cost release arithmetic remain unchanged. Separate strategies require explicit
+confirmation in the UI, not a backend uniqueness constraint.

@@ -24,3 +24,18 @@ let (s9,i9)=record(s8,i8,"exitA",#sell({locationId=1;quantity=80;amount=0;fee=0}
 let (_,i10)=record(s9,i9,"exitB",#sell({locationId=2;quantity=20;amount=0;fee=5}));assert(i10.quantity==0 and i10.cost==0 and i10.realized < 0);
 assert(switch(L.apply(s9,1,Principal.fromText("2vxsx-fae"),"anon",#create(meta),1)){case (#err(_))true;case _ false});
 Debug.print("Investment ledger tests passed");
+
+let (os,oi)=ok(L.empty,"opening-create",#create(meta));
+let opening:T.Operation=#record({id=oi.id;expectedRevision=1;action=#opening({locationId=1;quantity=100;amount=1600});note="Historical statement"});
+let (os2,oi2)=ok(os,"opening",opening);
+assert(oi2.quantity==100 and oi2.cost==1600 and oi2.invested==1600 and oi2.realized==0 and oi2.proceeds==0);
+let (os3,oi3)=ok(os2,"opening",opening);assert(os3.events.size()==2 and oi3==oi2);
+assert(switch(L.apply(os2,1,caller,"second-opening",#record({id=oi.id;expectedRevision=2;action=#opening({locationId=1;quantity=1;amount=1});note="duplicate"}),1)){case (#err(_))true;case _ false});
+let (_,oi4)=record(os2,oi2,"opening-sale",#sell({locationId=1;quantity=100;amount=1800;fee=0}));
+assert(oi4.realized==200 and oi4.quantity==0 and oi4.cost==0);
+
+let (multi,mi)=ok(os2,"opening-wallet-two",#record({id=oi.id;expectedRevision=2;action=#opening({locationId=2;quantity=50;amount=900});note="Second wallet statement"}));
+assert(mi.quantity==150 and mi.cost==2500 and mi.accounts.size()==2);
+let (sold,si)=record(multi,mi,"multi-sale",#sell({locationId=2;quantity=50;amount=1000;fee=0}));
+assert(si.cost==1667 and si.realized==167);
+assert(switch(L.apply(sold,1,caller,"late-opening",#record({id=oi.id;expectedRevision=si.revision;action=#opening({locationId=3;quantity=1;amount=1});note="late"}),1)){case (#err(_))true;case _ false});

@@ -80,7 +80,7 @@ jobs:
           "$CACHE/moc" -r --package base "$CACHE/base" test/Icrc3DonationProof.test.mo
           "$CACHE/moc" -r --package base "$CACHE/base" test/PortfolioLocations.test.mo
       - name: Test decimal precision and valuation summaries
-        run: node --test test/asset-catalog.test.mjs test/investment-analysis.test.mjs test/investment.test.mjs test/portfolio-amount.test.mjs test/portfolio-locations.test.mjs
+        run: node --test test/asset-catalog.test.mjs test/investment-analysis.test.mjs test/investment.test.mjs test/investment-cost.test.mjs test/portfolio-amount.test.mjs test/portfolio-locations.test.mjs
       - name: Test production Portfolio APIs and populated upgrade
         run: bash test/portfolio-e2e.sh
       - name: Verify ICRC donations and upgrade replay protection

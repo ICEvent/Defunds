@@ -27,6 +27,19 @@ module {
         if(input.note.size() > 2_000)return #err("Note too long");
         var i=old;
         switch(input.action){
+          case (#opening(t)) {
+            for(e in s.events.vals()){
+              if(e.fundId == fund and e.investmentId == old.id){
+                switch(e.operation){
+                  case (#create(_)) {};
+                  case (#record(r)) {switch(r.action){case (#opening(_)) {};case (_) return #err("Opening costs must precede all other journal entries")}};
+                }
+              }
+            };
+            if(held(old,t.locationId) != 0)return #err("Opening cost already recorded for this location");
+            if(t.locationId == 0 or t.quantity == 0 or old.quantity+t.quantity > max or old.cost+t.amount > max or not text(input.note,2000))return #err("Opening quantity, known cost and evidence note required");
+            i:={old with quantity=old.quantity+t.quantity;cost=old.cost+t.amount;invested=old.invested+t.amount;accounts=put(old.accounts,t.locationId,t.quantity);valuation=null}
+          };
           case (#buy(t)) {
             if(t.locationId == 0 or t.quantity == 0 or t.amount == 0 or t.quantity > max or t.amount+t.fee > max or old.quantity+t.quantity > max or old.cost+t.amount+t.fee > max)return #err("Invalid purchase quantity or amount");
             i:={old with quantity=old.quantity+t.quantity;cost=old.cost+t.amount+t.fee;invested=old.invested+t.amount+t.fee;accounts=put(old.accounts,t.locationId,held(old,t.locationId)+t.quantity);valuation=null}

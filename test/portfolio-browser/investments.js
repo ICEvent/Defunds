@@ -48,12 +48,13 @@ export function withInvestments(backend,caller){return {...backend,
       else{
         const all=journal.events.filter(e=>e.investmentId===item.id&&e.replay).map(e=>e.replay);
         const event={id,at,kind,...(kind==='expense'?{amount:v}:v)};
-        if(kind==='buy'||kind==='sell')event.account=String(v.locationId);
+        if(kind==='opening' && (!r.note.trim() || journal.events.some(e=>e.investmentId===item.id&&e.operation.record&&!('opening' in e.operation.record.action))))return {err:'Invalid opening entry'};
+        if(kind==='opening'||kind==='buy'||kind==='sell')event.account=String(v.locationId);
         if(kind==='transfer'){event.from=String(v.from);event.to=String(v.to);}
         let result;try{result=replayInvestment([...all,event]);}catch(e){return {err:e.message};}
         for(const key of ['quantity','cost','invested','proceeds','income','expenses','realized'])item[key]=result[key];
         item.accounts=result.accounts.filter(a=>a.quantity>0n).map(a=>({locationId:BigInt(a.account),quantity:a.quantity}));
-        if(kind==='buy'||kind==='sell')item.valuation=[];
+        if(kind==='opening'||kind==='buy'||kind==='sell')item.valuation=[];
         journal.nextReplay=event;
       }
       item.revision++;

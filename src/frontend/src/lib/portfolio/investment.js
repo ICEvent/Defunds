@@ -14,14 +14,21 @@ export function replayInvestment(events, valuation = null) {
     if (typeof id !== 'string' || !id.trim()) throw new Error('Account required');
     return accounts.get(id) ?? 0n;
   };
-  let lastAt = null;
+  let lastAt = null, openingAllowed = true;
   for (const e of events) {
     if (typeof e.id !== 'string' || !e.id || ids.has(e.id)) throw new Error('Duplicate or missing event ID');
     ids.add(e.id);
     if (typeof e.at !== 'bigint' || (lastAt !== null && e.at < lastAt)) throw new Error('Events must be chronological');
     lastAt = e.at;
     const fee = amount(e.fee ?? 0n);
+    if (e.kind !== 'opening') openingAllowed = false;
     switch (e.kind) {
+      case 'opening': {
+        if (!openingAllowed || account(e.account) !== 0n || fee !== 0n) throw new Error('Invalid opening entry');
+        const q = amount(e.quantity, true), paid = amount(e.amount);
+        accounts.set(e.account,q); quantity += q; cost += paid; invested += paid;
+        break;
+      }
       case 'buy': {
         const q = amount(e.quantity, true), paid = amount(e.amount, true);
         accounts.set(e.account, account(e.account) + q);
