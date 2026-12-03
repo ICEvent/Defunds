@@ -9,13 +9,15 @@
   let strategy={policy:[],policies:[],decisions:[]};
   let items=[], locations=[], currencies=[], definitions=[], canWrite=false;
   let loading=false,busy=false,error='',success='',context,epoch=0,active=true,pending=null;
-  let form='',selected=null,history=[],more=false,historyFor=null,formElement;
+  let form='',selected=null,history=[],historyFor=null,formElement,historyHeading,returnFocus;
+  let historyVisible=false;
+  const actions = {create:'New investment', opening:'Set opening cost', buy:'Buy / add', sell:'Sell', valuation:'Value holding', income:'Income', expense:'Expense', transfer:'Transfer'};
   let name='',definitionId='',currencyId='',locationId='',targetId='',quantity='',amount='',fee='0',source='',note='';
   onDestroy(()=>{active=false;epoch++;});
   $: if(backend&&principalText&&(context?.backend!==backend||context?.fundId!==fundId||context?.principalText!==principalText||context?.refresh!==refreshToken)){
     context={backend,fundId,principalText,refresh:refreshToken};void load();
   }
-  $: if((!backend||!principalText)&&context){epoch++;context=null;items=[];locations=[];currencies=[];definitions=[];canWrite=false;form='';selected=null;history=[];historyFor=null;pending=null;error='';success='';loading=false;}
+  $: if((!backend||!principalText)&&context){epoch++;context=null;items=[];locations=[];currencies=[];definitions=[];canWrite=false;form='';selected=null;history=[];historyFor=null;historyVisible=false;pending=null;error='';success='';loading=false;}
   $: definition=definitions.find(d=>d.key===definitionId);
   $: currency=currencies.find(c=>c.id===currencyId);
   $: matching=definition&&currency?items.filter(i=>definitionKey(i.metadata.definition)===definition.key&&i.metadata.currencyId===currency.id):[];
@@ -39,7 +41,7 @@
   function locationName(id){return locations.find(l=>l.id===id)?.name??`Location #${id}`;}
   function date(at){return new Date(Number(at/1000000n)).toLocaleString();}
   async function load(){
-    const version=++epoch;loading=true;error='';items=[];locations=[];currencies=[];definitions=[];canWrite=false;form='';selected=null;history=[];historyFor=null;pending=null;
+    const version=++epoch;loading=true;error='';items=[];locations=[];currencies=[];definitions=[];canWrite=false;form='';selected=null;history=[];historyFor=null;historyVisible=false;pending=null;
     const actor=backend,id=fundId;
     try{
       const [list,p,s]=await Promise.all([actor.listFundInvestments(id,0n,100n),actor.getFundLocationPortfolio(id),actor.getFundInvestmentStrategy(id)]);
@@ -53,7 +55,17 @@
     }catch(e){if(active&&version===epoch)error=e.message||'Unable to load investments; check backend deployment';}
     finally{if(active&&version===epoch)loading=false;}
   }
-  async function open(kind,item=null){
+  function closeEntry(){
+    form='';pending=null;error='';
+    returnFocus?.focus();
+  }
+  function closeHistory(){
+    historyVisible=false;
+    returnFocus?.focus();
+  }
+  async function open(kind,item=null,trigger=null){
+    if(trigger) returnFocus=trigger;
+    historyVisible=false;
     form=kind;selected=item;separateConfirmed=false;error='';success='';pending=null;name='';note='';source='';quantity='';amount='';fee='0';
     definitionId=definitions[0]?.key??'';currencyId=currencies.find(c=>c.enabled)?.id??'';
     locationId=(kind==='sell'||kind==='transfer'?item?.accounts.find(a=>a.quantity>0n)?.locationId:locations.find(l=>bookable(l)&&(kind!=='opening'||!item.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)))?.id)?.toString()??'';
@@ -88,7 +100,7 @@
   }
   let references=null;
   $: if(!historyFor) references=null;
-  async function showHistory(item,append=false){
+  async function showHistory(item,trigger){
     const version=epoch;busy=true;error='';
     try{const actor=backend,id=fundId;
       const all=[];let cursor=0n;
@@ -101,7 +113,12 @@
       }
       const refs=tradeHistoryReferences(all,item.metadata.decimals);
       if(BigInt(all.length)!==item.revision||refs.quantity!==item.quantity||refs.cost!==item.cost)throw new Error('Investment changed; refresh before viewing cost history');
-      historyFor=item;history=all;more=false;references=refs;}
+      returnFocus=trigger;
+      form='';pending=null;
+      historyFor=item;history=all;references=refs;historyVisible=true;
+      await tick();
+      historyHeading?.focus();
+    }
     catch(e){if(active&&version===epoch)error=e.message;}
     finally{if(active)busy=false;}
   }
@@ -131,42 +148,30 @@
     return `Valuation · ${money(v.amount,historyFor)} · ${v.source}`;
   }
 </script>
-<section class="mt-6 rounded-2xl bg-white p-5 text-slate-950 sm:p-6" aria-labelledby="investment-heading">
-  <div class="flex flex-wrap justify-between gap-3"><div><h2 id="investment-heading" class="text-xl font-semibold">Investments</h2><p class="mt-1 max-w-3xl text-sm text-slate-500">Manual investment journal · recorded separately from Portfolio balances. Recording a trade or transfer updates this journal only. No funds are transferred.</p></div><button class="button" disabled={busy||loading} on:click={load}>Refresh investments</button></div>
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm sm:p-6" aria-labelledby="investment-heading">
+  <header class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <h2 id="investment-heading" class="text-xl font-semibold">Investments</h2>
+      <p class="mt-1 text-sm text-slate-500">Manual journal for tracking investment costs and returns.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button class="button" disabled={busy||loading} on:click={load}>Refresh investments</button>
+      {#if canWrite}<button class="button primary" disabled={busy||loading} on:click={(event)=>open('create',null,event.currentTarget)}>+ Add investment</button>{/if}
+    </div>
+  </header>
   {#if error}<p role="alert" class="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>{/if}
   {#if success}<p role="status" class="mt-3 text-sm text-emerald-700">{success}</p>{/if}
-  {#if loading}<p class="py-6">Loading investments…</p>{:else}
-    <p class="mt-4 text-sm text-slate-500">Valuation coverage: {items.filter(i=>value(i)!==null).length} / {items.length}. Each investment uses its own settlement currency; amounts are not combined across currencies.</p>
-    {#key `${fundId}:${principalText}:${epoch}`}<InvestmentStrategy {backend} {fundId} {items} {strategy} {canWrite} on:saved={load}/>{/key}
-    {#if canWrite}<button class="button mt-3" disabled={busy} on:click={()=>open('create')}>+ Add investment</button>{/if}
-    <div class="mt-4 space-y-4">{#each items as item (item.id)}
-      {@const refs = costReferences(item)}
-      {@const precise = preciseReferences(item)}
-      <article class="rounded-xl border border-slate-200 p-4">
-        <h3 class="font-semibold">{item.metadata.name}</h3><p class="text-sm text-slate-500">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit} · {item.quantity===0n?(item.invested===0n&&item.revision===1n?'Planned':item.invested===0n?'No holding':'Exited'):'Holding'}</p>
-        <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          {#each [['Total invested',item.invested],['Remaining cost',item.cost],['Current value',value(item)],['Sale proceeds',item.proceeds],['Income',item.income],['Realized P/L',item.realized],['Unrealized P/L',unrealized(item)],['Total P/L',total(item)]] as metric}
-            <div><dt class="text-slate-500">{metric[0]}</dt><dd class="mt-1 break-words font-semibold" class:text-rose-700={metric[1]!==null&&metric[1]<0n} class:text-emerald-700={metric[0].includes('P/L')&&metric[1]!==null&&metric[1]>0n}>{money(metric[1],item)}</dd></div>
-          {/each}
-        </dl>
-        <div class="mt-4 rounded-xl bg-slate-50 p-3">
-          <h4 class="font-semibold">Cost &amp; performance</h4>
-          <dl class="mt-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            <div><dt>Average cost</dt><dd class="font-semibold">{preciseText(precise.average,item)}</dd></div>
-            <div><dt>Lifetime break-even</dt><dd class="font-semibold">{preciseText(precise.breakEven,item)}</dd></div>
-            <div><dt>Net capital after realized P/L</dt><dd class="font-semibold">{money(refs.netCapital,item)}</dd></div>
-          </dl>
-          <p class="mt-2 text-xs text-slate-500">Lifetime break-even includes all recorded realized gains and losses, excludes future sale fees, and is not a price forecast. Reuse this investment after exiting to retain its history.</p>
-        </div>
-        {#if item.valuation[0]}<p class="mt-3 break-words text-xs text-slate-500">Valued {date(item.valuation[0].at)} · {item.valuation[0].source}</p>{:else if item.quantity>0n}<p class="mt-3 text-xs text-amber-800">Awaiting valuation after the latest purchase or sale.</p>{/if}
-        <ul class="mt-3 text-xs text-slate-600">{#each item.accounts as a}<li>{locationName(a.locationId)} · {formatUnits(a.quantity,item.metadata.decimals)} {item.metadata.unit}</li>{/each}</ul>
-        <div class="mt-3 flex flex-wrap gap-2">{#if canWrite}{#if item.revision===1n || (historyFor?.id===item.id && history.length===Number(item.revision) && history.every(e=>'create' in e.operation || 'opening' in e.operation.record.action))}<button class="button" disabled={busy} on:click={()=>open('opening',item)}>Set opening cost</button>{/if}{#each [['buy','Buy / add'],['sell','Sell'],['income','Income'],['expense','Expense'],['transfer','Transfer'],['valuation','Value holding']] as action}<button class="button" disabled={busy} on:click={()=>open(action[0],item)}>{action[1]}</button>{/each}{/if}<button class="button" disabled={busy} on:click={()=>showHistory(item)}>Investment history</button></div>
-      </article>
-    {:else}<p class="py-5 text-sm text-slate-500">No investments yet.</p>{/each}</div>
-  {/if}
+  <details class="mt-6 rounded-xl border border-slate-200 p-4">
+    <summary>Strategy, analysis &amp; decisions</summary>
+    {#if !loading}
+      {#key `${fundId}:${principalText}:${epoch}`}
+        <InvestmentStrategy {backend} {fundId} {items} {strategy} {canWrite} on:saved={load}/>
+      {/key}
+    {/if}
+  </details>
   {#if form&&canWrite}
     <form bind:this={formElement} aria-label="Investment entry" class="mt-5 rounded-xl border border-slate-200 p-4" on:submit|preventDefault={()=>submit()}>
-      <h3 class="font-semibold">{form==='create'?'New investment':`${form} · ${selected.metadata.name}`}</h3>
+      <h3 class="font-semibold">{actions[form]}{#if selected} · {selected.metadata.name}{/if}</h3>
       <fieldset disabled={busy} class="mt-3 grid gap-3 sm:grid-cols-2">
         {#if form==='create'}
           <label>Investment name<input required maxlength="120" bind:value={name}/></label>
@@ -193,11 +198,15 @@
           {/if}
         </div>
       {/if}
-      <p class="mt-3 text-xs text-slate-500">Entries are confirmed manual records, stamped with the current time. Verify amounts before saving. Purchase fees enter cost; other fees reduce realized P/L. Fees must be in the settlement currency.</p>
-      <div class="mt-3 flex gap-2"><button type="submit" class="button" disabled={busy}>{busy?'Saving…':'Save investment'}</button>{#if form==='opening'}<button type="button" class="button" disabled={busy} on:click={()=>{if(formElement.reportValidity())void submit(true);}}>Save &amp; add another location</button>{/if}<button type="button" class="button" disabled={busy} on:click={()=>{form='';pending=null;error='';}}>Cancel investment</button></div>
+      <p class="mt-3 text-xs text-slate-500">Saved entries update the journal only. Purchase fees increase cost, and other fees reduce realized P/L. Enter fees in the settlement currency.</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="submit" class="button primary" disabled={busy}>{busy?'Saving…':'Save investment'}</button>{#if form==='opening'}<button type="button" class="button" disabled={busy} on:click={()=>{if(formElement.reportValidity())void submit(true);}}>Save &amp; add another location</button>{/if}<button type="button" class="button" disabled={busy} on:click={closeEntry}>Cancel investment</button></div>
     </form>
   {/if}
-  {#if historyFor}<div class="mt-5 border-t pt-4"><h3 class="font-semibold">Investment history · {historyFor.metadata.name}</h3>{#if references}
+  {#if historyVisible&&historyFor}<div class="mt-5 rounded-xl border border-slate-200 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 bind:this={historyHeading} tabindex="-1" class="break-words font-semibold">Investment history · {historyFor.metadata.name}</h3>
+      <button class="button" on:click={closeHistory}>Close history</button>
+    </div>{#if references}
     <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
       <p>Last buy: {preciseText(references.lastBuy?.precise??null,historyFor)} {references.lastBuy?date(references.lastBuy.at):''}</p>
       <p>Last sell: {preciseText(references.lastSell?.precise??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
@@ -218,15 +227,89 @@
       {/each}
       <p class="text-xs text-slate-500">Cycle trade P/L excludes standalone income, expenses and transfer fees; lifetime P/L includes them.</p>
     </div>
-    {/if}<ol class="mt-3 space-y-3 text-sm">{#each history as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol>{#if more}<button class="button mt-3" disabled={busy} on:click={()=>showHistory(historyFor,true)}>More investment history</button>{/if}</div>{/if}
+    {/if}<ol class="mt-3 space-y-3 text-sm">{#each history as e (e.id)}<li class="break-words"><strong>{eventText(e)}</strong><p class="text-xs text-slate-500">{date(e.at)} · {e.performedBy.toText()}</p>{#if 'record'in e.operation}<p>{e.operation.record.note}</p>{/if}</li>{/each}</ol></div>{/if}
+  {#if loading}
+    <p class="py-6">Loading investments…</p>
+  {:else}
+    <div class="mt-6 flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-3">
+      <h3 class="font-semibold">Investment overview</h3>
+      <p class="text-xs text-slate-600">Valuation coverage {items.filter(i=>value(i)!==null).length} / {items.length}</p>
+    </div>
+    <div class="mt-4 grid gap-4">
+      {#each items as item (item.id)}
+        {@const refs = costReferences(item)}
+        {@const precise = preciseReferences(item)}
+        {@const gain = total(item)}
+        <article class="min-w-0 rounded-xl border border-slate-200 p-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h4 class="break-words font-semibold">{item.metadata.name}</h4>
+              <p class="text-sm text-slate-600">{item.metadata.assetName} · {formatUnits(item.quantity,item.metadata.decimals)} {item.metadata.unit}</p>
+            </div>
+            <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{item.quantity===0n?(item.invested===0n&&item.revision===1n?'Planned':item.invested===0n?'No holding':'Exited'):'Holding'}</span>
+          </div>
+          <dl class="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-3 text-sm md:grid-cols-4">
+            <div><dt>Average cost</dt><dd class="metric">{preciseText(precise.average,item)}</dd></div>
+            <div><dt>Lifetime break-even</dt><dd class="metric">{preciseText(precise.breakEven,item)}</dd></div>
+            <div><dt>Current value</dt><dd class="metric">{money(value(item),item)}</dd></div>
+            <div><dt>Total P/L</dt><dd class="metric" class:text-rose-700={gain!==null&&gain<0n} class:text-emerald-700={gain!==null&&gain>0n}>{money(gain,item)}</dd></div>
+          </dl>
+          {#if item.valuation[0]}<p class="mt-2 text-xs text-slate-600">Valued {date(item.valuation[0].at)} · {item.valuation[0].source}</p>{:else if item.quantity>0n}<p class="mt-2 text-xs text-amber-800">Update valuation after the latest trade.</p>{/if}
+          <div class="mt-4 flex flex-wrap gap-2">
+            {#if canWrite}
+              <button class="button primary" disabled={busy} on:click={(event)=>open('buy',item,event.currentTarget)}>{actions.buy}</button>
+              <button class="button" disabled={busy} on:click={(event)=>open('sell',item,event.currentTarget)}>{actions.sell}</button>
+            {/if}
+            <button class="button" disabled={busy} on:click={(event)=>showHistory(item,event.currentTarget)}>Investment history</button>
+          </div>
+          {#if canWrite}
+            <details class="mt-3">
+              <summary>More actions</summary>
+              <div class="mt-2 flex flex-wrap gap-2">
+                {#if item.revision===1n || (historyFor?.id===item.id && history.length===Number(item.revision) && history.every(e=>'create' in e.operation || 'opening' in e.operation.record.action))}
+                  <button class="button" disabled={busy} on:click={(event)=>open('opening',item,event.currentTarget)}>{actions.opening}</button>
+                {/if}
+                {#each ['valuation','income','expense','transfer'] as action}
+                  <button class="button" disabled={busy} on:click={(event)=>open(action,item,event.currentTarget)}>{actions[action]}</button>
+                {/each}
+              </div>
+            </details>
+          {/if}
+          <details class="mt-3 border-t border-slate-200 pt-3">
+            <summary>Cost &amp; holdings details</summary>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+              {#each [['Total invested',item.invested],['Remaining cost',item.cost],['Sale proceeds',item.proceeds],['Income',item.income],['Realized P/L',item.realized],['Unrealized P/L',unrealized(item)],['Net capital after realized P/L',refs.netCapital]] as metric}
+                <div><dt>{metric[0]}</dt><dd class="metric" class:text-rose-700={metric[1]!==null&&metric[1]<0n} class:text-emerald-700={metric[0].includes('P/L')&&metric[1]!==null&&metric[1]>0n}>{money(metric[1],item)}</dd></div>
+              {/each}
+            </dl>
+            <p class="mt-3 text-xs text-slate-600">Lifetime break-even includes all recorded realized gains and losses and excludes future sale fees. Reuse this investment after exiting to retain its history.</p>
+            {#if item.accounts.length}
+              <h5 class="mt-3 text-sm font-semibold">By location</h5>
+              <ul class="mt-1 space-y-1 text-sm text-slate-600">
+                {#each item.accounts as a}<li>{locationName(a.locationId)} · {formatUnits(a.quantity,item.metadata.decimals)} {item.metadata.unit}</li>{/each}
+              </ul>
+            {/if}
+          </details>
+        </article>
+      {:else}
+        <p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No investments yet.</p>
+      {/each}
+    </div>
+  {/if}
 </section>
 
 <style>
-  p, li, dd { overflow-wrap: anywhere; }
+  p, li, dd, h3, h4 { overflow-wrap: anywhere; }
   label { display: grid; gap: 6px; font-size: 14px; min-width: 0; }
   input, select, textarea { width: 100%; min-width: 0; max-width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; background: white; color: #0f172a; }
   textarea { min-height: 80px; }
+  dt { color: #475569; }
+  .metric { margin-top: .25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  summary { width: fit-content; cursor: pointer; font-size: .875rem; font-weight: 600; color: #334155; }
   .button { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 13px; font-size: 13px; font-weight: 600; min-height: 44px; }
+  .button:hover:not(:disabled) { background: #f1f5f9; }
+  .primary { border-color: #0f172a; background: #0f172a; color: white; }
+  .primary:hover:not(:disabled) { background: #334155; }
   button:disabled { opacity: .5; }
-  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  summary:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
 </style>
