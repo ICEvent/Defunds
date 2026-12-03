@@ -53,3 +53,16 @@ export function tradeHistoryReferences(events, decimals) {
   }
   return {lastBuy,lastSell,cycles,quantity,cost};
 }
+
+ // Display precision is independent of the settlement amount precision.
+export const PRICE_EXTRA_DECIMALS=8;
+export function precisePrice(amount,quantity,decimals,roundUp=false){
+  if(quantity===0n)return null;
+  const numerator=amount*10n**BigInt(decimals+PRICE_EXTRA_DECIMALS);
+  return roundUp?(numerator+quantity-1n)/quantity:numerator/quantity;
+}
+export function preciseReferences(item){
+  const net=item.cost-item.realized;
+  return {average:precisePrice(item.cost,item.quantity,item.metadata.decimals),
+    breakEven:precisePrice(net>0n?net:0n,item.quantity,item.metadata.decimals,true)};
+}
