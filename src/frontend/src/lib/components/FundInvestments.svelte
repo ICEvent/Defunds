@@ -100,6 +100,21 @@
     catch(e){if(active&&version===epoch)error=e.message;}
     finally{if(active)busy=false;}
   }
+  function tradePlot(events,item){
+    const points=events.flatMap(e=>{
+      const a=e.operation?.record?.action;
+      const side=a&&('buy' in a?'buy':'sell' in a?'sell':null);
+      if(!side)return [];
+      const t=a[side],price=unitPrice(t.amount,t.quantity,item.metadata.decimals);
+      return price===null?[]:[{id:e.id,side,price,at:e.at}];
+    });
+    if(!points.length)return [];
+    const low=points.reduce((v,p)=>p.price<v?p.price:v,points[0].price);
+    const high=points.reduce((v,p)=>p.price>v?p.price:v,points[0].price);
+    const first=points[0].at,last=points.at(-1).at;
+    return points.map((p,i)=>({...p,x:20+(last===first?(points.length===1?180:360*i/(points.length-1)):Number((p.at-first)*36000n/(last-first))/100),y:high===low?80:140-Number((p.price-low)*12000n/(high-low))/100}));
+  }
+  $: plot=historyFor?tradePlot(history,historyFor):[];
   function eventText(e){
     if('create'in e.operation)return 'Investment created';
     const a=e.operation.record.action,m=historyFor.metadata,kind=Object.keys(a)[0],v=a[kind];
@@ -179,6 +194,15 @@
     <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
       <p>Last buy: {priceText(references.lastBuy?.price??null,historyFor)} {references.lastBuy?date(references.lastBuy.at):''}</p>
       <p>Last sell: {priceText(references.lastSell?.price??null,historyFor)} {references.lastSell?date(references.lastSell.at):''}</p>
+      {#if plot.length}
+      <h4 class="mt-3 font-semibold">Recorded execution prices</h4>
+      <svg viewBox="0 0 400 160" class="w-full max-w-xl" role="img" aria-label="Historical recorded buy and sell prices">
+        <path d="M20 20 V140 H380" fill="none" stroke="#94a3b8"/>
+        <polyline points={plot.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+        {#each plot as p (p.id)}<circle cx={p.x} cy={p.y} r="4" fill={p.side==='buy'?'#2563eb':'#059669'}><title>{p.side} · {date(p.at)} · {priceText(p.price,historyFor)}</title></circle>{/each}
+      </svg>
+      <p class="text-xs text-slate-500">Blue: buy · Green: sell. Recorded transaction prices only, not market history. Dates and exact prices are listed below.</p>
+      {/if}
       <h4 class="mt-3 font-semibold">Investment cycles</h4>
       {#each references.cycles as cycle,i}
         <p class="mt-2">Cycle {i+1} · {date(cycle.start)} – {cycle.end===null?'Open':date(cycle.end)} · Purchases {money(cycle.invested,historyFor)} · Realized trade P/L {money(cycle.realized,historyFor)}</p>
