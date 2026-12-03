@@ -64,7 +64,8 @@
         operation={create:{name:name.trim(),definition:definition.definition,assetName:definition.name,unit:definition.unit,decimals:definition.decimals,currencyId:currency.id,currency:currency.symbol,moneyDecimals:currency.decimals}};
       }else{
         const m=selected.metadata;let action;
-        if(form==='buy'||form==='sell')action={[form]:{locationId:BigInt(locationId),quantity:parseUnits(quantity,m.decimals),amount:parseUnits(amount,m.moneyDecimals),fee:parseUnits(fee||'0',m.moneyDecimals)}};
+        if(form==='opening')action={opening:{locationId:BigInt(locationId),quantity:parseUnits(quantity,m.decimals),amount:parseUnits(amount,m.moneyDecimals)}};
+        else if(form==='buy'||form==='sell')action={[form]:{locationId:BigInt(locationId),quantity:parseUnits(quantity,m.decimals),amount:parseUnits(amount,m.moneyDecimals),fee:parseUnits(fee||'0',m.moneyDecimals)}};
         else if(form==='income')action={income:{amount:parseUnits(amount,m.moneyDecimals),fee:parseUnits(fee||'0',m.moneyDecimals)}};
         else if(form==='expense')action={expense:parseUnits(amount,m.moneyDecimals)};
         else if(form==='transfer')action={transfer:{from:BigInt(locationId),to:BigInt(targetId),quantity:parseUnits(quantity,m.decimals),fee:parseUnits(fee||'0',m.moneyDecimals)}};
@@ -102,6 +103,7 @@
   function eventText(e){
     if('create'in e.operation)return 'Investment created';
     const a=e.operation.record.action,m=historyFor.metadata,kind=Object.keys(a)[0],v=a[kind];
+    if(kind==='opening')return `Opening cost · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · ${locationName(v.locationId)}`;
     if(kind==='buy'||kind==='sell')return `${kind==='buy'?'Buy':'Sell'} · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${money(v.amount,historyFor)} · unit price ${priceText(unitPrice(v.amount,v.quantity,m.decimals),historyFor)} · fee ${money(v.fee,historyFor)} · ${locationName(v.locationId)}`;
     if(kind==='transfer')return `Transfer · ${formatUnits(v.quantity,m.decimals)} ${m.unit} · ${locationName(v.from)} → ${locationName(v.to)} · fee ${money(v.fee,historyFor)}`;
     if(kind==='expense')return `Expense · ${money(v,historyFor)}`;
@@ -137,7 +139,7 @@
         </div>
         {#if item.valuation[0]}<p class="mt-3 break-words text-xs text-slate-500">Valued {date(item.valuation[0].at)} · {item.valuation[0].source}</p>{:else if item.quantity>0n}<p class="mt-3 text-xs text-amber-800">Awaiting valuation after the latest purchase or sale.</p>{/if}
         <ul class="mt-3 text-xs text-slate-600">{#each item.accounts as a}<li>{locationName(a.locationId)} · {formatUnits(a.quantity,item.metadata.decimals)} {item.metadata.unit}</li>{/each}</ul>
-        <div class="mt-3 flex flex-wrap gap-2">{#if canWrite}{#each [['buy','Buy / add'],['sell','Sell'],['income','Income'],['expense','Expense'],['transfer','Transfer'],['valuation','Value holding']] as action}<button class="button" disabled={busy} on:click={()=>open(action[0],item)}>{action[1]}</button>{/each}{/if}<button class="button" disabled={busy} on:click={()=>showHistory(item)}>Investment history</button></div>
+        <div class="mt-3 flex flex-wrap gap-2">{#if canWrite}{#if item.revision===1n}<button class="button" disabled={busy} on:click={()=>open('opening',item)}>Set opening cost</button>{/if}{#each [['buy','Buy / add'],['sell','Sell'],['income','Income'],['expense','Expense'],['transfer','Transfer'],['valuation','Value holding']] as action}<button class="button" disabled={busy} on:click={()=>open(action[0],item)}>{action[1]}</button>{/each}{/if}<button class="button" disabled={busy} on:click={()=>showHistory(item)}>Investment history</button></div>
       </article>
     {:else}<p class="py-5 text-sm text-slate-500">No investments yet.</p>{/each}</div>
   {/if}
@@ -150,13 +152,14 @@
           <label>Investment asset<select aria-label="Investment asset" required bind:value={definitionId}>{#each definitions as d}<option value={d.key}>{d.name} · {d.unit}</option>{/each}</select></label>
           <label>Settlement currency<select aria-label="Settlement currency" required bind:value={currencyId}>{#each currencies.filter(c=>c.enabled) as c}<option value={c.id}>{c.symbol} · {c.id}</option>{/each}</select></label>
         {:else}
-          {#if ['buy','sell','transfer'].includes(form)}<label>Investment location<select aria-label="Investment location" required bind:value={locationId}><option value="" disabled>Choose location</option>{#each locations.filter(l=>form==='buy'?bookable(l):selected.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)) as l}<option value={l.id.toString()}>{l.name}</option>{/each}</select></label><label>Investment quantity ({selected.metadata.unit})<input required inputmode="decimal" bind:value={quantity}/></label>{/if}
-          {#if form==='transfer'}<label>Destination location<select aria-label="Destination location" required bind:value={targetId}><option value="" disabled>Choose destination</option>{#each locations.filter(l=>bookable(l)&&l.id.toString()!==locationId) as l}<option value={l.id.toString()}>{l.name}</option>{/each}</select></label>{:else}<label>{form==='valuation'?'Total holding value':'Investment amount'} ({selected.metadata.currency})<input required inputmode="decimal" bind:value={amount}/></label>{/if}
+          {#if ['opening','buy','sell','transfer'].includes(form)}<label>Investment location<select aria-label="Investment location" required bind:value={locationId}><option value="" disabled>Choose location</option>{#each locations.filter(l=>['buy','opening'].includes(form)?bookable(l):selected.accounts.some(a=>a.locationId===l.id&&a.quantity>0n)) as l}<option value={l.id.toString()}>{l.name}</option>{/each}</select></label><label>Investment quantity ({selected.metadata.unit})<input required inputmode="decimal" bind:value={quantity}/></label>{/if}
+          {#if form==='transfer'}<label>Destination location<select aria-label="Destination location" required bind:value={targetId}><option value="" disabled>Choose destination</option>{#each locations.filter(l=>bookable(l)&&l.id.toString()!==locationId) as l}<option value={l.id.toString()}>{l.name}</option>{/each}</select></label>{:else}<label>{form==='valuation'?'Total holding value':form==='opening'?'Known total historical cost':'Investment amount'} ({selected.metadata.currency})<input required inputmode="decimal" bind:value={amount}/></label>{/if}
           {#if ['buy','sell','income','transfer'].includes(form)}<label>Investment fee ({selected.metadata.currency})<input required inputmode="decimal" bind:value={fee}/></label>{/if}
           {#if form==='valuation'}<label>Valuation source<input required maxlength="500" bind:value={source}/></label>{/if}
-          <label class="sm:col-span-2">Investment note<textarea maxlength="2000" bind:value={note}></textarea></label>
+          <label class="sm:col-span-2">Investment note<textarea required={form==='opening'} maxlength="2000" bind:value={note}></textarea></label>
         {/if}
       </fieldset>
+      {#if form==='opening'}<p class="mt-3 text-sm text-amber-800">Enter existing holdings and their known historical cost including acquisition fees. This is not a new purchase. Unknown cost must not be entered as zero. Explain the source in the note. Only available before the first journal entry; no Portfolio balances change.</p>{/if}
       {#if preview}
         <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
           <h4 class="font-semibold">Trade preview</h4>
