@@ -19,7 +19,10 @@
     let backend;
     let icpledger;
 
-    onMount(async () => {
+    let claimingBlock = null;
+    $: latestPending = donations.find((donation) => !donation.isConfirmed);
+
+    onMount(() => {
         const unsubscribe = globalStore.subscribe((store) => {
             isAuthed = store.isAuthed;
             principal = store.principal;
@@ -72,8 +75,6 @@
                         showNotification("Donation failed!", "error");
                     }
 
-                    // Refresh balances or update UI
-                    await loadBalances();
                 } else {
                     let errorMessage = "";
                     const error = transResult.Err;
@@ -100,19 +101,21 @@
         }
     }
     async function handleConfirm(blockIndex) {
-        if (backend) {
+        if (backend && claimingBlock === null) {
+            claimingBlock = blockIndex;
             showProgress();
             try {
                 const result = await backend.confirmDonation(blockIndex);
-                if (result.ok) {
+                if ("ok" in result) {
                     showNotification("Donation confirmed!", "success");
-                    loadDonations();
+                    await loadDonations();
                 } else {
                     showNotification(result.err, "error");
                 }
-            }catch (error) {
+            } catch (error) {
                 showNotification("Error confirming donation: " + error.message, "error");
             } finally {
+                claimingBlock = null;
                 hideProgress();
             }
         }
@@ -161,7 +164,16 @@
     </div>
     <!-- Donation List -->
     <div class="bg-white rounded-lg p-6 shadow-sm">
-        <h3 class="text-lg font-semibold mb-4">Recent Donations</h3>
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 class="text-lg font-semibold">Recent Donations</h3>
+            {#if latestPending}
+                <button type="button" disabled={claimingBlock !== null}
+                    on:click={() => handleConfirm(latestPending.blockIndex)}
+                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">
+                    {claimingBlock === latestPending.blockIndex ? "Claiming…" : "Claim latest donation"}
+                </button>
+            {/if}
+        </div>
         <div class="space-y-4">
             {#each donations as donation}
                 <div class="flex justify-between items-center p-4 bg-gray-50 rounded-lg">
@@ -176,11 +188,11 @@
                             {getCurrencyName(donation.currency)}
                         </div>
                         {#if !donation.isConfirmed}
-                            <button 
+                            <button type="button" disabled={claimingBlock !== null}
                                 on:click={() => handleConfirm(donation.blockIndex)}
                                 class="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm"
                             >
-                                Claim
+                                {claimingBlock === donation.blockIndex ? "Claiming…" : "Claim"}
                             </button>
                         {/if}
                     </div>
