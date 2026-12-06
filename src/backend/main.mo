@@ -502,6 +502,10 @@ persistent actor Defunds{
 	var upgradeProcessedIcrcDonations : [Text] = [];
   type IcrcDonationReceipt = { donor : Principal; ledger : Principal; blockIndex : Nat; amount : Nat64; decimals : Nat8; rate : Nat64; score : Nat64; timestamp : Int };
   var icrcDonationReceipts : [(Text, IcrcDonationReceipt)] = [];
+  public query func getRecentIcrcDonationReceipts(limit : Nat) : async [IcrcDonationReceipt] {
+    let count = Nat.min(Nat.min(limit, 100), icrcDonationReceipts.size());
+    Array.tabulate<IcrcDonationReceipt>(count, func(i) { icrcDonationReceipts[icrcDonationReceipts.size() - 1 - i].1 })
+  };
   public query ({ caller }) func getMyIcrcDonationReceipts() : async [IcrcDonationReceipt] {
     Array.map<(Text, IcrcDonationReceipt), IcrcDonationReceipt>(Array.filter<(Text, IcrcDonationReceipt)>(icrcDonationReceipts, func(entry) { entry.1.donor == caller }), func(entry) { entry.1 })
   };
