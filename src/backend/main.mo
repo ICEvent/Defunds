@@ -1025,10 +1025,16 @@ persistent actor Defunds{
 		let balance = await ledger.icrc1_balance_of({owner = Principal.fromActor(Defunds); subaccount = null});
 		{balance; fee}
 	};
+	private func currencyMatchesIcrcLedger(currency : Types.Currency, ledgerId : Principal) : Bool {
+		switch (currency) {
+			case (#ICRC(value)) { value == Principal.toText(ledgerId) };
+			case (_) { getIcrcLedgerCanister(currency) == ?ledgerId };
+		}
+	};
 	private func icrcLiability(ledgerId : Principal, fee : Nat, exclude : ?Nat) : Nat {
 		var total : Nat = 0;
 		for ((id, entry) in treasuryCommitments.entries()) {
-			if (?id != exclude and getIcrcLedgerCanister(entry.currency) == ?ledgerId) {
+			if (?id != exclude and currencyMatchesIcrcLedger(entry.currency, ledgerId)) {
 				switch (entry.status) {
 					case (#committed or #paying(_) or #reconciliationRequired(_)) { total += Nat64.toNat(entry.amount) + fee };
 					case (_) {};
@@ -1040,7 +1046,7 @@ persistent actor Defunds{
 			if (?id != exclude and (switch (treasuryCommitments.get(id)) { case null true; case (?c) c.status == #awaitingFunding })) {
 				switch (state, grants.getGrant(id)) {
 					case ((#paying(_) or #reconciliationRequired(_)), ?g) {
-						if (getIcrcLedgerCanister(g.currency) == ?ledgerId) total += Nat64.toNat(g.amount) + fee;
+						if (currencyMatchesIcrcLedger(g.currency, ledgerId)) total += Nat64.toNat(g.amount) + fee;
 					};
 					case (_) {};
 				};
@@ -2428,6 +2434,7 @@ persistent actor Defunds{
 			case null return #err("Grant not found");
 			case (?value) value;
 		};
+		if (original.currency == #ICP) return #err("Use ICP payout reconciliation for ICP");
 		let expectedCreatedAt = switch (icrcPayouts.get(grantId)) {
 			case null return #err("No ICRC payout attempt found");
 			case (?status) {
@@ -2789,6 +2796,7 @@ persistent actor Defunds{
 		switch (treasuryCommitments.get(grantId)) {
 			case null { #err("Treasury commitment not found") };
 			case (?existing) {
+					if (existing.currency != #ICP) return #err("Use ICRC payout reconciliation for this currency");
 				switch (existing.status) {
 					case (#reconciliationRequired({ createdAt })) {
 						switch (paidBlockIndex) {
