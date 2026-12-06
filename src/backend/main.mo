@@ -1514,6 +1514,32 @@ persistent actor Defunds{
 			natHash,
 		);
 		upgradeIcrcPayouts := [];
+		// Restore legacy ICRC locks into the common treasury view. Never
+		// unlock an ambiguous transfer during an upgrade.
+		for ((id, payout) in icrcPayouts.entries()) {
+			switch (grants.getGrant(id)) {
+				case null {};
+				case (?grant) {
+					if (grant.currency != #ICP) {
+						let status : TreasuryCommitmentStatus = switch (payout) {
+							case (#paying(at)) #reconciliationRequired({createdAt = at});
+							case (#reconciliationRequired(at)) #reconciliationRequired({createdAt = at});
+							case (#paid(block)) #paid(block);
+						};
+						let now = Time.now();
+						let createdAt = switch (treasuryCommitments.get(id)) { case null now; case (?old) old.createdAt };
+						treasuryCommitments.put(id, {grantId = id; currency = grant.currency; amount = grant.amount; status; createdAt; updatedAt = now});
+					};
+				};
+			};
+		};
+		// Convert interrupted calls to reconciliation locks without issuing a transfer.
+		for ((id, payout) in Iter.toArray(icrcPayouts.entries()).vals()) {
+			switch (payout) {
+				case (#paying(at)) { icrcPayouts.put(id, #reconciliationRequired(at)) };
+				case (_) {};
+			};
+		};
 		processedDonationBlocks := TrieMap.fromEntries<Nat64, Bool>(
 			Iter.map<Nat64, (Nat64, Bool)>(
 				Iter.fromArray(upgradeProcessedDonationBlocks),
