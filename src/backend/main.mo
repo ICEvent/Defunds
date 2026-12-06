@@ -1674,7 +1674,12 @@ persistent actor Defunds{
 			case (?id) id;
 		};
 		let key = Principal.toText(ledgerId) # ":" # Nat.toText(blockIndex);
-		if (Option.isSome(processedIcrcDonations.get(key))) return #err("Transaction already credited");
+		if (Option.isSome(processedIcrcDonations.get(key))) {
+			for ((receiptKey, receipt) in icrcDonationReceipts.vals()) {
+				if (receiptKey == key and receipt.donor == caller and receipt.amount == amount and receipt.ledger == ledgerId) return #ok(1);
+			};
+			return #err("Transaction already credited");
+		};
 		// Reject unapproved ledgers before making any external calls.
     if (Option.isNull(donorExchangeRates.get(Principal.toText(ledgerId)))) return #err("Ledger-specific governance exchange rate not configured");
     try {
@@ -1738,7 +1743,12 @@ persistent actor Defunds{
 			case null {};
 		};
 		// No await beyond this point: replay protection and credit are atomic.
-		if (Option.isSome(processedIcrcDonations.get(key))) return #err("Transaction already credited");
+		if (Option.isSome(processedIcrcDonations.get(key))) {
+			for ((receiptKey, receipt) in icrcDonationReceipts.vals()) {
+				if (receiptKey == key and receipt.donor == caller and receipt.amount == amount and receipt.ledger == ledgerId) return #ok(1);
+			};
+			return #err("Transaction already credited");
+		};
 		processedIcrcDonations.put(key, true);
     icrcDonationReceipts := Array.append(icrcDonationReceipts, [(key, { donor = caller; ledger = ledgerId; blockIndex; amount; decimals; rate; score = Nat64.fromNat(score); timestamp = Time.now() })]);
 		let donation : Donation = { donorId = caller; amount = amount; currency = currency; timestamp = Time.now(); blockIndex = Nat64.fromNat(blockIndex); isConfirmed = true };
@@ -1760,7 +1770,10 @@ persistent actor Defunds{
 		} else if (amount == 0) {
 			#err("Donation amount must be greater than zero");
 		} else if (Option.isSome(processedDonationBlocks.get(blockIndex))) {
-			#err("This block index has already been processed");
+			switch (donations.get(blockIndex)) {
+				case (?d) { if (d.isConfirmed and d.donorId == caller and d.amount == amount and d.currency == currency) #ok(1) else #err("This block index has already been processed") };
+				case null #err("This block index has already been processed");
+			};
 		} else {
 			let tempDonation : Donation = {
 				donorId = caller;
@@ -1804,7 +1817,7 @@ persistent actor Defunds{
 					return #err("Only the recorded donor can confirm this donation");
 				};
 				if (tempDonation.isConfirmed) {
-					return #err("Donation already confirmed");
+					return #ok(1);
 				};
 				if (tempDonation.currency != #ICP) {
 					return #err("This donation verification path currently supports ICP only");
