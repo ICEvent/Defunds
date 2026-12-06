@@ -1033,9 +1033,9 @@ persistent actor Defunds{
 		};
 		// Legacy in-flight payments without a commitment remain liabilities.
 		for ((id, state) in icrcPayouts.entries()) {
-			if (?id != exclude and Option.isNull(treasuryCommitments.get(id))) {
+			if (?id != exclude and (switch (treasuryCommitments.get(id)) { case null true; case (?c) c.status == #awaitingFunding })) {
 				switch (state, grants.getGrant(id)) {
-					case (#paying(_) or #reconciliationRequired(_), ?g) {
+					case ((#paying(_) or #reconciliationRequired(_)), ?g) {
 						if (getIcrcLedgerCanister(g.currency) == ?ledgerId) total += Nat64.toNat(g.amount) + fee;
 					};
 					case (_) {};
@@ -1389,6 +1389,7 @@ persistent actor Defunds{
 				let live = try { await readIcrcTreasury(id) } catch (_) { return #err("Ledger unavailable") };
 				if (version != treasuryMutationVersion) return #err("Treasury changed; retry");
 				let current = switch (grants.getGrant(grantId)) { case null return #err("Grant missing"); case (?v) v };
+				if (Option.isSome(icrcPayouts.get(grantId))) return #err("Existing payout requires reconciliation");
 				if (current.grantStatus != #approved or current.currency != grant.currency or current.amount != grant.amount) return #err("Grant changed");
 				if (icrcLiability(id, live.fee, ?grantId) + Nat64.toNat(grant.amount) + live.fee > live.balance) upsertAwaitingFunding(grant) else markCommitted(grant);
 				switch (treasuryCommitments.get(grantId)) { case (?v) #ok(v); case null #err("Commitment missing") }
