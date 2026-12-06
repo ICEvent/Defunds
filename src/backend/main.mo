@@ -2027,13 +2027,16 @@ persistent actor Defunds{
 			#err("no permission for anonymous caller to apply grant");
 		} else {
 			switch (application.currency) {
-				case (#ICRC(canisterText)) {
-					let ledgerPrincipal = Principal.fromText(canisterText);
-					if (ledgerPrincipal == Principal.fromText("ryjl3-tyaaa-aaaaa-aaaba-cai")) {
-						return #err("ICP ledger must use the #ICP currency so treasury commitments cannot be bypassed");
-					};
+				case (#ICP) {
+					if (not isValidIcpAccountIdentifier(application.recipient)) return #err("Invalid ICP account identifier");
 				};
-				case (_) {};
+				case (#ICRC(_)) {
+					return #err("Custom ICRC grants are not enabled for the public treasury; use a supported canonical currency");
+				};
+				case (_) {
+					let recipient = Principal.fromText(application.recipient);
+					if (Principal.isAnonymous(recipient) or recipient == Principal.fromActor(Defunds)) return #err("Invalid ICRC recipient");
+				};
 			};
 			if (application.amount == 0) {
 				return #err("Requested amount must be greater than zero");
@@ -2288,6 +2291,8 @@ persistent actor Defunds{
 					return #ok(1);
 				};
 				case (_) {
+					let recipient = Principal.fromText(initial.recipient);
+					if (Principal.isAnonymous(recipient) or recipient == Principal.fromActor(Defunds)) return #err("Invalid ICRC recipient");
 					let id = switch (getIcrcLedgerCanister(initial.currency)) { case null return #err("Invalid ICRC ledger"); case (?v) v };
 					let version = treasuryMutationVersion;
 					let live = try { await readIcrcTreasury(id) } catch (_) { return #err("Ledger unavailable") };
@@ -2524,9 +2529,9 @@ persistent actor Defunds{
 								let current = switch (grants.getGrant(grantId)) { case null return #err("Grant missing"); case (?v) v };
 								if (current.grantStatus != #approved or current.amount != grant.amount or current.currency != grant.currency) return #err("Grant changed");
 								if (icrcLiability(ledgerCanister, live.fee, ?grantId) + Nat64.toNat(grant.amount) + live.fee > live.balance) return #err("Insufficient reserved treasury funds");
-								markCommitted(grant);
 								// Validate inputs before taking the payout lock.
 								let recipientOwner = Principal.fromText(grant.recipient);
+								if (Principal.isAnonymous(recipientOwner) or recipientOwner == Principal.fromActor(Defunds)) return #err("Invalid ICRC recipient");
 								let nowInt = Time.now();
 								if (nowInt < 0 or Int.abs(nowInt) > 18_446_744_073_709_551_615) {
 									return #err("Invalid ICRC payout timestamp");
@@ -2541,6 +2546,7 @@ persistent actor Defunds{
 									created_at_time = ?createdAt;
 								};
 								let ledger = icrc1LedgerActor(ledgerCanister);
+								markCommitted(grant);
 								icrcPayouts.put(grantId, #paying(createdAt));
 								markIcrcPaying(grantId, createdAt);
 
