@@ -1051,7 +1051,7 @@ persistent actor Defunds{
 			let live = await readIcrcTreasury(id);
 			if (version != treasuryMutationVersion) return #err("Treasury changed; retry");
 			let reserved = icrcLiability(id, live.fee, null);
-			#ok({balance=live.balance;reserved;available=if(live.balance > reserved) live.balance-reserved else 0;fee=live.fee})
+			#ok({balance=live.balance;reserved;available=if(live.balance > reserved) live.balance - reserved else 0;fee=live.fee})
 		} catch (_) { #err("Ledger unavailable") }
 	};
 	private func committedIcpLiability() : Nat {
@@ -1157,6 +1157,16 @@ persistent actor Defunds{
 						updatedAt = now;
 					},
 				);
+				bumpTreasuryVersion();
+			};
+		};
+	};
+
+	private func markIcrcPaying(grantId : Nat, createdAt : Nat64) {
+		switch (treasuryCommitments.get(grantId)) {
+			case null {};
+			case (?existing) {
+				treasuryCommitments.put(grantId, { existing with status = #paying({createdAt}); updatedAt = Time.now() });
 				bumpTreasuryVersion();
 			};
 		};
@@ -2401,6 +2411,7 @@ persistent actor Defunds{
 			case (?(#paying(currentAt))) {
 				if (currentAt != expectedCreatedAt) return #err("ICRC payout attempt changed");
 				icrcPayouts.put(grantId, #reconciliationRequired(currentAt));
+				requirePayoutReconciliation(grantId, currentAt);
 			};
 			case (_) {};
 		};
@@ -2505,6 +2516,7 @@ persistent actor Defunds{
 								};
 								let ledger = icrc1LedgerActor(ledgerCanister);
 								icrcPayouts.put(grantId, #paying(createdAt));
+								markIcrcPaying(grantId, createdAt);
 
 								try {
 									let transferResult = await ledger.icrc1_transfer(transferArgs);
@@ -2531,6 +2543,7 @@ persistent actor Defunds{
 										case (#Ok(blockIndexNat)) {
 											if (blockIndexNat > 18_446_744_073_709_551_615) {
 												icrcPayouts.put(grantId, #reconciliationRequired(createdAt));
+									requirePayoutReconciliation(grantId, createdAt);
 												return #err("ICRC transfer succeeded; block index needs reconciliation");
 											};
 											let blockIndex = Nat64.fromNat(blockIndexNat);
@@ -2542,6 +2555,7 @@ persistent actor Defunds{
 										case (#Err(#Duplicate({ duplicate_of }))) {
 											if (duplicate_of > 18_446_744_073_709_551_615) {
 												icrcPayouts.put(grantId, #reconciliationRequired(createdAt));
+									requirePayoutReconciliation(grantId, createdAt);
 												return #err("ICRC duplicate block index needs reconciliation");
 											};
 											let blockIndex = Nat64.fromNat(duplicate_of);
@@ -2558,6 +2572,7 @@ persistent actor Defunds{
 												case (?(#paying(currentAt))) {
 													if (currentAt == createdAt) {
 														ignore icrcPayouts.remove(grantId);
+														resetPayoutToCommitted(grantId, createdAt);
 													};
 												};
 												case (_) {};
@@ -2585,6 +2600,7 @@ persistent actor Defunds{
 										};
 									};
 									icrcPayouts.put(grantId, #reconciliationRequired(createdAt));
+									requirePayoutReconciliation(grantId, createdAt);
 									return #err("ICRC transfer outcome unknown; manual reconciliation required");
 								};
 							};
