@@ -994,7 +994,7 @@ persistent actor Defunds{
 		let entries = Iter.toArray(treasuryCommitments.entries());
 		var processed : Nat = 0;
 		for ((id, entry) in entries.vals()) {
-			if (processed < 50 and entry.status == #committed and entry.currency == #ICP) {
+			if (processed < 50 and entry.status == #committed ) {
 				switch (grants.getGrant(id)) {
 					case (?grant) {
 						if (grant.grantStatus == #voting) {
@@ -1015,6 +1015,45 @@ persistent actor Defunds{
 		};
 	};
 
+	private func readIcrcTreasury(ledgerId : Principal) : async { balance : Nat; fee : Nat } {
+		let ledger : actor { icrc1_balance_of : shared query Icrc1Account -> async Nat; icrc1_fee : shared query () -> async Nat } = actor (Principal.toText(ledgerId));
+		let fee = await ledger.icrc1_fee();
+		let balance = await ledger.icrc1_balance_of({owner = Principal.fromActor(Defunds); subaccount = null});
+		{balance; fee}
+	};
+	private func icrcLiability(ledgerId : Principal, fee : Nat, exclude : ?Nat) : Nat {
+		var total : Nat = 0;
+		for ((id, entry) in treasuryCommitments.entries()) {
+			if (?id != exclude and getIcrcLedgerCanister(entry.currency) == ?ledgerId) {
+				switch (entry.status) {
+					case (#committed or #paying(_) or #reconciliationRequired(_)) { total += Nat64.toNat(entry.amount) + fee };
+					case (_) {};
+				};
+			};
+		};
+		// Legacy in-flight payments without a commitment remain liabilities.
+		for ((id, state) in icrcPayouts.entries()) {
+			if (?id != exclude and Option.isNull(treasuryCommitments.get(id))) {
+				switch (state, grants.getGrant(id)) {
+					case (#paying(_) or #reconciliationRequired(_), ?g) {
+						if (getIcrcLedgerCanister(g.currency) == ?ledgerId) total += Nat64.toNat(g.amount) + fee;
+					};
+					case (_) {};
+				};
+			};
+		};
+		total
+	};
+	public shared func getMainFundIcrcTreasuryState(currency : Types.Currency) : async Result.Result<{balance:Nat;reserved:Nat;available:Nat;fee:Nat},Text> {
+		let id = switch (getIcrcLedgerCanister(currency)) { case null return #err("Invalid ICRC ledger"); case (?v) v };
+		let version = treasuryMutationVersion;
+		try {
+			let live = await readIcrcTreasury(id);
+			if (version != treasuryMutationVersion) return #err("Treasury changed; retry");
+			let reserved = icrcLiability(id, live.fee, null);
+			#ok({balance=live.balance;reserved;available=if(live.balance > reserved) live.balance-reserved else 0;fee=live.fee})
+		} catch (_) { #err("Ledger unavailable") }
+	};
 	private func committedIcpLiability() : Nat {
 		var total : Nat = 0;
 		for ((_, commitment) in treasuryCommitments.entries()) {
@@ -1261,7 +1300,7 @@ persistent actor Defunds{
 			case null {};
 			case (?existing) {
 				 switch (existing.status) { case (#paid(_)) { return }; case (_) {} };
-				 if (_avaliable_funds >= existing.amount) { _avaliable_funds -= existing.amount };
+				 if (existing.currency == #ICP and _avaliable_funds >= existing.amount) { _avaliable_funds -= existing.amount };
 				treasuryCommitments.put(
 					grantId,
 					{
@@ -1345,11 +1384,14 @@ persistent actor Defunds{
 				};
 			};
 			case (_) {
-				upsertAwaitingFunding(grant);
-				switch (treasuryCommitments.get(grantId)) {
-					case (?commitment) { #ok(commitment) };
-					case null { #err("Failed to record unsupported-currency commitment") };
-				};
+				let id = switch (getIcrcLedgerCanister(grant.currency)) { case null return #err("Invalid ICRC ledger"); case (?v) v };
+				let version = treasuryMutationVersion;
+				let live = try { await readIcrcTreasury(id) } catch (_) { return #err("Ledger unavailable") };
+				if (version != treasuryMutationVersion) return #err("Treasury changed; retry");
+				let current = switch (grants.getGrant(grantId)) { case null return #err("Grant missing"); case (?v) v };
+				if (current.grantStatus != #approved or current.currency != grant.currency or current.amount != grant.amount) return #err("Grant changed");
+				if (icrcLiability(id, live.fee, ?grantId) + Nat64.toNat(grant.amount) + live.fee > live.balance) upsertAwaitingFunding(grant) else markCommitted(grant);
+				switch (treasuryCommitments.get(grantId)) { case (?v) #ok(v); case null #err("Commitment missing") }
 			};
 		};
 	};
@@ -2195,13 +2237,22 @@ persistent actor Defunds{
 					grantVoteSnapshots.put(grantId, freshSnapshot);
 					return #ok(1);
 				};
-				case (_) {};
-			};
-			if (grants.startVoting(grantId)) {
-				grantVoteSnapshots.put(grantId, snapshot);
-				#ok(1);
-			} else {
-				#err("Failed to start voting for grant");
+				case (_) {
+					let id = switch (getIcrcLedgerCanister(initial.currency)) { case null return #err("Invalid ICRC ledger"); case (?v) v };
+					let version = treasuryMutationVersion;
+					let live = try { await readIcrcTreasury(id) } catch (_) { return #err("Ledger unavailable") };
+					if (version != treasuryMutationVersion or not canManageConcilMembers(caller)) return #err("Treasury or permission changed; retry");
+					let current = switch (grants.getGrant(grantId)) { case null return #err("Grant missing"); case (?v) v };
+					if (current.amount != initial.amount or current.currency != initial.currency or Option.isSome(treasuryCommitments.get(grantId))) return #err("Grant changed or already reserved");
+					settleEndedReservedVoting();
+					if (icrcLiability(id, live.fee, null) + Nat64.toNat(current.amount) + live.fee > live.balance) return #err("Insufficient available token balance including fee");
+					let fresh = buildGrantVoteSnapshot();
+					if (fresh.eligibleVoterCount == 0 or fresh.totalVotingPower == 0) return #err("No eligible contributors");
+					if (not grants.startVoting(grantId)) return #err("Failed to start voting");
+					markCommitted(current);
+					grantVoteSnapshots.put(grantId, fresh);
+					return #ok(1);
+				};
 			};
 		};
 	};
@@ -2260,7 +2311,7 @@ persistent actor Defunds{
 			case (#ok(_)) {
 				switch (grants.getGrant(grantId)) {
 					case (?grant) {
-						if (grant.grantStatus == #approved and grant.currency == #ICP) {
+						if (grant.grantStatus == #approved) {
 							ignore await tryCommitApprovedGrant(grant);
 						};
 					};
@@ -2292,13 +2343,13 @@ persistent actor Defunds{
 						if (not ensureGrantReleased(grantId)) {
 							return #err("ICRC payment recorded but Grant release failed");
 						};
-						if (_avaliable_funds >= amount) {
-							_avaliable_funds -= amount;
-						};
+						
 					};
 					case (#released) {};
 					case (_) { return #err("ICRC payment recorded but Grant status incompatible") };
 				};
+				markPaid(grantId, blockIndex);
+				bumpTreasuryVersion();
 				#ok(blockIndex)
 			};
 		};
@@ -2416,6 +2467,13 @@ persistent actor Defunds{
 						switch (getIcrcLedgerCanister(grant.currency)) {
 							case null { return #err("Unsupported token ledger for grant currency") };
 							case (?ledgerCanister) {
+								let version = treasuryMutationVersion;
+								let live = try { await readIcrcTreasury(ledgerCanister) } catch (_) { return #err("Ledger unavailable") };
+								if (version != treasuryMutationVersion or Option.isSome(icrcPayouts.get(grantId))) return #err("Treasury changed; retry");
+								let current = switch (grants.getGrant(grantId)) { case null return #err("Grant missing"); case (?v) v };
+								if (current.grantStatus != #approved or current.amount != grant.amount or current.currency != grant.currency) return #err("Grant changed");
+								if (icrcLiability(ledgerCanister, live.fee, ?grantId) + Nat64.toNat(grant.amount) + live.fee > live.balance) return #err("Insufficient reserved treasury funds");
+								markCommitted(grant);
 								// Validate inputs before taking the payout lock.
 								let recipientOwner = Principal.fromText(grant.recipient);
 								let nowInt = Time.now();
@@ -2427,7 +2485,7 @@ persistent actor Defunds{
 									from_subaccount = null;
 									to = { owner = recipientOwner; subaccount = null };
 									amount = Nat64.toNat(grant.amount);
-									fee = null;
+									fee = ?live.fee;
 									memo = ?Text.encodeUtf8("grant:" # Nat.toText(grantId));
 									created_at_time = ?createdAt;
 								};
