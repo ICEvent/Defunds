@@ -1767,15 +1767,12 @@ persistent actor Defunds{
 					return #err("This donation verification path currently supports ICP only");
 				};
 
-				let queryResult = await ICPLedger.query_blocks({
-					start = blockIndex;
-					length = 1;
-				});
-				if (queryResult.blocks.size() == 0) {
-					return #err("Ledger block not found");
+				let block = switch (await getIcpBlock(blockIndex)) {
+					case (?found) found;
+					case null { return #err("Ledger block not found") };
 				};
 
-				switch (queryResult.blocks[0].transaction.operation) {
+				switch (block.transaction.operation) {
 					case (?#Transfer(transfer)) {
 						if (transfer.amount.e8s != tempDonation.amount) {
 							return #err("Amount mismatch");
