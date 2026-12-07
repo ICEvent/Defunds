@@ -31,7 +31,9 @@ err "$(dfx canister call backend donateIcrc "$ARGS" --identity anonymous)"
 err "$(dfx canister call backend setIcrcLedgerGovernanceRate "(principal \"$LEDGER\", 1 : nat64)" --identity anonymous)"
 err "$(call donateIcrc '(variant { ICRC = "mxzaz-hqaaa-aaaar-qaada-cai" }, 0, 1000000 : nat64)')"
 ok "$(call donateIcrc "$ARGS")"
-err "$(call donateIcrc "$ARGS")"
+FIRST_RECEIPT="$(call getMyIcrcDonationReceipts '()')"
+ok "$(call donateIcrc "$ARGS")"
+test "$FIRST_RECEIPT" = "$(call getMyIcrcDonationReceipts '()')"
 # Same ledger, new blocks: precision normalization, archives and concurrent replay.
 for precision in 8 18; do
   amount=100000000
@@ -44,17 +46,19 @@ for precision in 8 18; do
   call donateIcrc "$decimal_args" > "$TASK_TMP/result-b" &
   pid_b=$!
   wait "$pid_a"; wait "$pid_b"
-  test "$(grep -l 'ok' "$TASK_TMP/result-a" "$TASK_TMP/result-b" | wc -l)" -eq 1
-  test "$(grep -l 'err' "$TASK_TMP/result-a" "$TASK_TMP/result-b" | wc -l)" -eq 1
+  ok "$(cat "$TASK_TMP/result-a")"
+  ok "$(cat "$TASK_TMP/result-b")"
 done
 RECEIPT="$(call getMyIcrcDonationReceipts '()')"
 test "$(grep -c 'score = 100_000_000' <<< "$RECEIPT")" -eq 3
+PUBLIC_RECEIPTS="$(call getRecentIcrcDonationReceipts '(100)')"
+test "$(grep -c 'score = 100_000_000' <<< "$PUBLIC_RECEIPTS")" -eq 3
 rates="$(call getExchangeRates '()')"
 grep -q '100_000_000' <<< "$RECEIPT"
 grep -q 'decimals = 6' <<< "$RECEIPT"
 dfx canister install backend --mode upgrade --wasm-memory-persistence keep --upgrade-unchanged
-err "$(call donateIcrc "$ARGS")"
+ok "$(call donateIcrc "$ARGS")"
 test "$rates" = "$(call getExchangeRates '()')"
-err "$(call donateIcrc "$decimal_args")"
+ok "$(call donateIcrc "$decimal_args")"
 test "$RECEIPT" = "$(call getMyIcrcDonationReceipts '()')"
 echo 'Donation verification and populated upgrade passed'
