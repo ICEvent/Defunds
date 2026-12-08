@@ -209,6 +209,16 @@ persistent actor Governance {
             case (#err(e)) return #err(e);
             case (#ok(_)) {};
         };
+        if (threshold == 0 or quorum == 0) return #err("Threshold and quorum must be positive");
+        switch (assetId) {
+            case (?id) {
+                switch (assets.get(id)) {
+                    case (?asset) { if (asset.groupId != groupId) return #err("Asset not in this group"); };
+                    case null return #err("Invalid asset");
+                };
+            };
+            case null {};
+        };
         ruleCounter += 1;
         rules.put(
             ruleCounter,
@@ -265,6 +275,11 @@ persistent actor Governance {
         switch (rules.get(ruleId)) {
             case (?rule) {
                 if (rule.groupId != groupId) return #err("Rule not in this group");
+                if (rule.threshold == 0 or rule.quorum == 0) return #err("Invalid rule threshold or quorum");
+                switch (rule.assetId) {
+                    case (?id) { if (id != assetId) return #err("Rule does not apply to this asset"); };
+                    case null {};
+                };
             };
             case null return #err("Invalid rule");
         };
