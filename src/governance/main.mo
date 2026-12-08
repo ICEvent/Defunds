@@ -125,7 +125,18 @@ persistent actor Governance {
             case (#ok(_)) {};
         };
         
+        if (roles.size() == 0) return #err("At least one role is required");
+        if (Principal.isAnonymous(principal)) return #err("Anonymous members are not allowed");
         let key = makeGroupMemberKey(groupId, principal);
+        if (not hasRole(roles, #admin)) {
+            var otherAdmin = false;
+            for ((_, member) in groupMembers.entries()) {
+                if (member.groupId == groupId and member.active and member.principal != principal and hasRole(member.roles, #admin)) {
+                    otherAdmin := true;
+                };
+            };
+            if (not otherAdmin) return #err("Group must retain an active admin");
+        };
         groupMembers.put(
             key,
             {
