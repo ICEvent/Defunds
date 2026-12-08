@@ -2,6 +2,12 @@
 
 A decentralized charity fund platform built on the Internet Computer blockchain that brings transparency and community governance to charitable giving.
 
+## Frontend development and deployment
+
+The frontend source and the Vercel and ICP asset builds live in [bytesun/defunds_ui](https://github.com/bytesun/defunds_ui). Deploy the existing frontend canister from that repository using its deployment instructions. This repository deploys the backend canisters.
+
+Backend integration tests use a pinned checkout of the UI. Run `git submodule update --init` before installing workspace dependencies or running UI integration tests. Make UI changes in the standalone repository and update the submodule reference when testing a new revision.
+
 ## Key Features
 
 - **Multi-Currency Support**
