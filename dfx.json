@@ -21,18 +21,6 @@
       "main": "src/backend/lpstrategybot.mo",
       "type": "motoko"
     },
-    "frontend": {
-      "dependencies": [
-        "backend",
-        "governance",
-        "personal_loan"
-      ],
-      "source": [
-        "src/frontend/dist"
-      ],
-      "type": "assets",
-      "workspace": "frontend"
-    },
     "personal_loan": {
       "main": "src/personal_loan/main.mo",
       "type": "motoko",

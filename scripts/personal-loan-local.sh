@@ -194,7 +194,7 @@ if [[ "${1:-}" == "--prepare-only" ]]; then
 fi
 
 if [[ "${1:-}" == "--smoke" ]]; then
-  npm --workspace frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/defunds-personal-loan-vite.log 2>&1 &
+  npm --workspace defunds-ui run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/defunds-personal-loan-vite.log 2>&1 &
   vite_pid="$!"
   trap 'kill "$vite_pid" 2>/dev/null || true; restore' EXIT
   for attempt in $(seq 1 30); do
@@ -224,4 +224,4 @@ if [[ "${1:-}" == "--smoke" ]]; then
 fi
 
 # Foreground dev server. Ctrl-C closes Vite but preserves local replica data.
-npm --workspace frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+npm --workspace defunds-ui run dev -- --host 127.0.0.1 --port 5173 --strictPort
