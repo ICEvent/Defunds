@@ -359,6 +359,11 @@ persistent actor Governance {
 
         switch (p) {
             case (?proposal) {
+                switch (authorizations.get(proposalId)) {
+                    case (?existing) return #ok(existing);
+                    case null {};
+                };
+                if (proposal.status != #pending and proposal.status != #approved) return #err("Proposal cannot be authorized");
                 let vs = switch (votes.get(proposalId)) {
                     case (?v) v;
                     case null [];
@@ -369,6 +374,11 @@ persistent actor Governance {
 
                 switch (ruleOpt) {
                     case (?rule) {
+                        if (rule.groupId != proposal.groupId or rule.threshold == 0 or rule.quorum == 0) return #err("Invalid governance rule");
+                        switch (rule.assetId) {
+                            case (?id) { if (id != proposal.assetId) return #err("Rule does not apply to this asset"); };
+                            case null {};
+                        };
                         if (vs.size() < rule.quorum) return #err("Quorum not met");
 
                         let approvals = Array.filter<Types.Vote>(vs, func(v) { v.approve }).size();
