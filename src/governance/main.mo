@@ -125,7 +125,18 @@ persistent actor Governance {
             case (#ok(_)) {};
         };
         
+        if (roles.size() == 0) return #err("At least one role is required");
+        if (Principal.isAnonymous(principal)) return #err("Anonymous members are not allowed");
         let key = makeGroupMemberKey(groupId, principal);
+        if (not hasRole(roles, #admin)) {
+            var otherAdmin = false;
+            for ((_, member) in groupMembers.entries()) {
+                if (member.groupId == groupId and member.active and member.principal != principal and hasRole(member.roles, #admin)) {
+                    otherAdmin := true;
+                };
+            };
+            if (not otherAdmin) return #err("Group must retain an active admin");
+        };
         groupMembers.put(
             key,
             {
@@ -209,6 +220,16 @@ persistent actor Governance {
             case (#err(e)) return #err(e);
             case (#ok(_)) {};
         };
+        if (threshold == 0 or quorum == 0) return #err("Threshold and quorum must be positive");
+        switch (assetId) {
+            case (?id) {
+                switch (assets.get(id)) {
+                    case (?asset) { if (asset.groupId != groupId) return #err("Asset not in this group"); };
+                    case null return #err("Invalid asset");
+                };
+            };
+            case null {};
+        };
         ruleCounter += 1;
         rules.put(
             ruleCounter,
@@ -265,6 +286,11 @@ persistent actor Governance {
         switch (rules.get(ruleId)) {
             case (?rule) {
                 if (rule.groupId != groupId) return #err("Rule not in this group");
+                if (rule.threshold == 0 or rule.quorum == 0) return #err("Invalid rule threshold or quorum");
+                switch (rule.assetId) {
+                    case (?id) { if (id != assetId) return #err("Rule does not apply to this asset"); };
+                    case null {};
+                };
             };
             case null return #err("Invalid rule");
         };
@@ -344,6 +370,11 @@ persistent actor Governance {
 
         switch (p) {
             case (?proposal) {
+                switch (authorizations.get(proposalId)) {
+                    case (?existing) return #ok(existing);
+                    case null {};
+                };
+                if (proposal.status != #pending and proposal.status != #approved) return #err("Proposal cannot be authorized");
                 let vs = switch (votes.get(proposalId)) {
                     case (?v) v;
                     case null [];
@@ -354,6 +385,11 @@ persistent actor Governance {
 
                 switch (ruleOpt) {
                     case (?rule) {
+                        if (rule.groupId != proposal.groupId or rule.threshold == 0 or rule.quorum == 0) return #err("Invalid governance rule");
+                        switch (rule.assetId) {
+                            case (?id) { if (id != proposal.assetId) return #err("Rule does not apply to this asset"); };
+                            case null {};
+                        };
                         if (vs.size() < rule.quorum) return #err("Quorum not met");
 
                         let approvals = Array.filter<Types.Vote>(vs, func(v) { v.approve }).size();

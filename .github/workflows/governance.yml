@@ -1,0 +1,25 @@
+name: Governance checks
+on:
+  pull_request:
+    paths:
+      - 'src/governance/**'
+      - 'dfx.json'
+      - '.github/workflows/governance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dfinity/setup-dfx@e50c04f104ee4285ec010f10609483cf41e4d365
+        with:
+          dfx-version: '0.30.1'
+      - name: Use SDK base library
+        run: |
+          jq 'del(.defaults.build.packtool)' dfx.json > dfx.ci.json
+          mv dfx.ci.json dfx.json
+      - name: Compile governance
+        run: dfx build governance --check
